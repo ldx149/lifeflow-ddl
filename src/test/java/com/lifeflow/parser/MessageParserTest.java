@@ -208,6 +208,22 @@ class MessageParserTest {
     }
 
     @Test
+    void academicWeekAndRedundantWeekdayDoNotBreakExplicitDeadlines() {
+        List<TaskDraft> tasks = drafts(
+                "反馈截止时间：十六周 周五（12月25日）中午12:00。"
+                        + "活动负责人核实错漏名单及积分数，"
+                        + "在系统中补报错漏积分名单（缺谁报谁、缺多少报多少），"
+                        + "重复上报视为虚假上报，作弊行为！\n"
+                        + "截止时间：十六周 周五（12月25日）下午5:30。\n"
+                        + "如课外积分有问题，请务必在截止时间前联系活动负责人或组织者核对。");
+
+        assertEquals(List.of(
+                task("反馈", LocalDate.of(2026, 12, 25), LocalTime.of(12, 0)),
+                task("联系活动负责人或组织者核对",
+                        LocalDate.of(2026, 12, 25), LocalTime.of(17, 30))), tasks);
+    }
+
+    @Test
     void noticeSplitsThreeJoinedActionsAndKeepsLeadingDeadline() {
         List<TaskDraft> tasks = drafts("请于明天下午五点前提交报告，并上传附件并填写表格。");
         assertEquals(List.of(

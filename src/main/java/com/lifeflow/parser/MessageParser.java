@@ -110,7 +110,7 @@ public final class MessageParser {
                     + "|(?:[，]|(?<![0-9]),|,(?![0-9]))(?!\\s*(?:或(?:者)?|还是|" + JOINER + "))"
                     + "|\\s+(?=" + NUMBERED_BULLET + ")", FLAGS);
     private static final Pattern NOTICE_PREFIX = Pattern.compile(
-            "^\\s*(?:通知(?:如下)?|公告|温馨提示)\\s*[:：]\\s*");
+            "^\\s*(?:通知(?:如下)?|公告|温馨提示|提醒(?:如下)?)\\s*[:：]\\s*");
     private static final Pattern BRACKETED_HEADING = Pattern.compile(
             "^\\s*【[^】\\r\\n]{1,40}】\\s*(?=\\S)");
     private static final Pattern SALUTATION = Pattern.compile(
@@ -169,6 +169,10 @@ public final class MessageParser {
             "(?:[，,]\\s*)?" + JOINER + "\\s*");
     private static final Pattern EMPTY_PARENS = Pattern.compile("(?<=[(（])\\s*(?=[)）])");
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+    private static final Pattern RELATIVE_DEADLINE_PREFIX = Pattern.compile(
+            "^\\s*(?:在|于)?\\s*(?:该|这个)?(?:截止时间|截止日期|DDL)"
+                    + "\\s*(?:之前|以前|前)\\s*",
+            CI);
     private static final Pattern FALLBACK_EVENT_TIME = Pattern.compile(
             DATE + "\\s*(?:[（(](?:周|星期|礼拜)[一二三四五六日天][）)])?\\s*" + CLOCK,
             FLAGS);
@@ -204,6 +208,14 @@ public final class MessageParser {
                     + "(?:(?:为|是|到|至|定在|[:：])\\s*)?"
                     + DEADLINE.pattern(),
             CI);
+    private static final Pattern ACADEMIC_WEEK_SUFFIX = Pattern.compile(
+            "(?:第)?(?:" + NUMBER + ")周\\s*(?=(?:周|星期|礼拜)[一二三四五六日天])",
+            FLAGS);
+    private static final Pattern WEEKDAY_WITH_PAREN_DATE = Pattern.compile(
+            "(?:周|星期|礼拜)[一二三四五六日天]\\s*[（(]\\s*"
+                    + "(" + DATE + ")"
+                    + "\\s*[）)]",
+            FLAGS);
 
     private static final String DIGITS = "〇一二三四五六七八九";
     private static final Map<String, Integer> RELATIVE_DAYS = Map.ofEntries(
@@ -244,7 +256,7 @@ public final class MessageParser {
             throw new ValidationException("任务标题不能为空");
         }
         LocalDate day = resolveToday();
-        String normalized = normalizeWidth(text).strip();
+        String normalized = normalizeAcademicCalendarText(normalizeWidth(text).strip());
         String notice = CHAT_TIMESTAMP.matcher(normalized).replaceAll("");
         List<Part> parts = noticeParts(notice, day);
         List<Phrase> candidates = new ArrayList<>();
@@ -291,7 +303,10 @@ public final class MessageParser {
         if (expression == null || expression.isBlank()) {
             throw new ValidationException("请填写截止时间");
         }
-        Phrase phrase = phrase(normalizeWidth(expression).strip(), resolveToday(), true);
+        Phrase phrase = phrase(
+                normalizeAcademicCalendarText(normalizeWidth(expression).strip()),
+                resolveToday(),
+                true);
         if (!phrase.issue().isEmpty()) {
             throw new ValidationException(phrase.issue());
         }
@@ -310,7 +325,8 @@ public final class MessageParser {
         }
         LocalDate day = resolveToday();
         // 单独一行的时间戳可能只是聊天消息的时间元数据，先去掉。
-        String text = CHAT_TIMESTAMP.matcher(normalizeWidth(message)).replaceAll("");
+        String text = normalizeAcademicCalendarText(
+                CHAT_TIMESTAMP.matcher(normalizeWidth(message)).replaceAll(""));
         List<Phrase> drafts = resolveNoticeParts(noticeParts(text, day));
         List<TaskDraft> tasks = new ArrayList<>(drafts.size());
         for (Phrase draft : drafts) {
@@ -478,7 +494,7 @@ public final class MessageParser {
     // ── 单条短语解析 ───────────────────────────────────────────────────────
 
     private static Phrase phrase(String text, LocalDate today, boolean quick) {
-        text = text.strip();
+        text = normalizeAcademicCalendarText(text.strip());
         text = BULLET.matcher(text).replaceAll("");
         text = NOTICE_PREFIX.matcher(text).replaceAll("");
         text = BRACKETED_HEADING.matcher(text).replaceAll("");
@@ -596,7 +612,8 @@ public final class MessageParser {
         }
         if (!deadlines.isEmpty()) {
             Deadline deadline = deadlines.iterator().next();
-            return new Phrase(title, deadline.dueOn(), deadline.dueTime(), "", "");
+            return new Phrase(
+                    title, deadline.dueOn(), deadline.dueTime(), "", originalTitle);
         }
         return new Phrase(title);
     }
@@ -609,8 +626,10 @@ public final class MessageParser {
         Matcher action = ACTION.matcher(title);
         if (action.lookingAt()) {
             String remainder = title.substring(action.end()).strip();
-            if (remainder.isEmpty()
-                    || remainder.endsWith("已经")
+            if (remainder.isEmpty()) {
+                return draft.getDueAt() == null;
+            }
+            if (remainder.endsWith("已经")
                     || remainder.startsWith("同学")
                     || remainder.startsWith("大家")
                     || remainder.startsWith("自行")
@@ -867,6 +886,8 @@ public final class MessageParser {
         text = stripChars(text, TRIM);
         text = SALUTATION.matcher(text).replaceAll("");
         text = stripChars(CLEAN_PREFIX.matcher(text).replaceAll(""), TRIM);
+        text = RELATIVE_DEADLINE_PREFIX.matcher(text).replaceFirst("");
+        text = stripChars(text, TRIM);
         Matcher disposal = DISPOSAL_ACTION.matcher(text);
         if (disposal.matches()) {
             return disposal.group(2) + stripChars(disposal.group(1), TRIM) + disposal.group(3);
@@ -900,6 +921,11 @@ public final class MessageParser {
         }
         if (isAction(phrase.title())
                 || PUBLISHED_ASSIGNMENT.matcher(phrase.title()).matches()) {
+            return true;
+        }
+        if (phrase.dueOn() != null
+                && !phrase.title().isBlank()
+                && EXPLICIT_TAG.matcher(phrase.original()).find()) {
             return true;
         }
         String name = eventTitle(phrase.title());
@@ -951,6 +977,21 @@ public final class MessageParser {
     }
 
     // ── 小工具 ─────────────────────────────────────────────────────────────
+
+    private static String normalizeAcademicCalendarText(String text) {
+        if (text == null || text.isEmpty()) {
+            return text == null ? "" : text;
+        }
+        String withoutWeek = ACADEMIC_WEEK_SUFFIX.matcher(text).replaceAll("");
+        Matcher match = WEEKDAY_WITH_PAREN_DATE.matcher(withoutWeek);
+        StringBuilder normalized = new StringBuilder(withoutWeek.length());
+        while (match.find()) {
+            match.appendReplacement(
+                    normalized, Matcher.quoteReplacement(match.group(1).strip()));
+        }
+        match.appendTail(normalized);
+        return normalized.toString();
+    }
 
     private static String normalizeWidth(String text) {
         StringBuilder builder = new StringBuilder(text.length());
