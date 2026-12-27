@@ -6,6 +6,7 @@ import com.lifeflow.model.Course;
 import com.lifeflow.model.Task;
 import com.lifeflow.model.TaskPriority;
 import com.lifeflow.model.User;
+import com.lifeflow.parser.TaskDraft;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -14,6 +15,7 @@ import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
@@ -28,7 +30,10 @@ import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.Toolkit;
 import java.awt.Window;
+import java.awt.datatransfer.Clipboard;
+import java.awt.datatransfer.DataFlavor;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
@@ -50,7 +55,13 @@ public final class TaskDialog extends JDialog {
             new JComboBox<UiChoice<TaskPriority>>();
     private final JComboBox<UiChoice<Long>> assigneeCombo = new JComboBox<UiChoice<Long>>();
     private final HintTextField dueField =
-            new HintTextField("例如 2026-12-30 17:00，留空表示无截止时间");
+            new HintTextField("直接写 DDL，例如 明天下午5点、周五18:00，可留空");
+    private final JTextArea smartPasteArea = new JTextArea(3, 30);
+    private final JLabel smartStatusLabel = new JLabel(" ");
+    private final AppButton pasteAndRecognizeButton =
+            new AppButton("粘贴并识别", AppButton.Style.SECONDARY);
+    private final AppButton recognizeButton =
+            new AppButton("识别这段文字", AppButton.Style.GHOST);
     private final JLabel errorLabel = new JLabel(" ");
     private final AppButton saveButton = new AppButton("保存", AppButton.Style.PRIMARY);
     private Long savedTaskId;
@@ -68,7 +79,7 @@ public final class TaskDialog extends JDialog {
 
         setContentPane(createContent());
         pack();
-        setMinimumSize(new Dimension(620, 520));
+        setMinimumSize(new Dimension(700, existing == null ? 680 : 520));
         setLocationRelativeTo(owner);
         setResizable(false);
         getRootPane().setDefaultButton(saveButton);
@@ -142,6 +153,12 @@ public final class TaskDialog extends JDialog {
         dueField.setFont(UiTheme.font(Font.PLAIN, 14));
         styleTextInput(titleField);
         styleTextInput(dueField);
+        smartPasteArea.setLineWrap(true);
+        smartPasteArea.setWrapStyleWord(true);
+        smartPasteArea.setFont(UiTheme.font(Font.PLAIN, 13));
+        smartPasteArea.setForeground(UiTheme.TEXT);
+        smartPasteArea.setBackground(UiTheme.SURFACE);
+        smartPasteArea.setBorder(UiTheme.padding(6, 6, 6, 6));
         styleCombo(courseCombo);
         styleCombo(priorityCombo);
         styleCombo(assigneeCombo);
@@ -178,14 +195,26 @@ public final class TaskDialog extends JDialog {
         title.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel subtitle = UiTheme.label(
                 existing == null
-                        ? "填写任务信息，截止时间可以稍后再补充"
+                        ? "DDL 不限制固定格式；可粘贴整段通知，能识别的日期会自动填入"
                         : "修改任务信息后保存，完成状态请在列表中切换",
                 Font.PLAIN, 13, UiTheme.TEXT_MUTED);
         subtitle.setAlignmentX(Component.LEFT_ALIGNMENT);
         heading.add(title);
         heading.add(Box.createVerticalStrut(6));
         heading.add(subtitle);
-        root.add(heading, BorderLayout.NORTH);
+
+        JPanel top = new JPanel();
+        top.setOpaque(false);
+        top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
+        heading.setAlignmentX(Component.LEFT_ALIGNMENT);
+        top.add(heading);
+        if (existing == null) {
+            top.add(Box.createVerticalStrut(14));
+            JPanel smartPanel = createSmartPastePanel();
+            smartPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+            top.add(smartPanel);
+        }
+        root.add(top, BorderLayout.NORTH);
 
         JPanel form = new JPanel(new GridBagLayout());
         form.setOpaque(false);
@@ -193,7 +222,7 @@ public final class TaskDialog extends JDialog {
 
         addField(form, row++, "标题", titleField);
         addField(form, row++, "描述", descriptionScroll());
-        addField(form, row++, "截止时间", dueRow());
+        addField(form, row++, "DDL / 截止时间", dueRow());
         addField(form, row++, "课程", courseCombo);
         addField(form, row++, "优先级", priorityCombo);
         addField(form, row++, "负责人", assigneeCombo);
@@ -217,6 +246,41 @@ public final class TaskDialog extends JDialog {
         return root;
     }
 
+    private JPanel createSmartPastePanel() {
+        CardPanel panel = new CardPanel(
+                new BorderLayout(0, 8), UiTheme.SURFACE_ALT, UiTheme.BORDER, 14);
+        panel.setBorder(UiTheme.padding(12, 14, 10, 14));
+        panel.add(UiTheme.label("粘贴整段通知，自动识别任务", Font.BOLD, 13, UiTheme.TEXT),
+                BorderLayout.NORTH);
+
+        smartPasteArea.setToolTipText(
+                "可粘贴课程通知、聊天消息或一句话，自动提取标题和截止时间");
+        JScrollPane scroll = new JScrollPane(smartPasteArea);
+        scroll.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER));
+        scroll.getViewport().setBackground(UiTheme.SURFACE);
+        scroll.setPreferredSize(new Dimension(620, 72));
+        panel.add(scroll, BorderLayout.CENTER);
+
+        smartStatusLabel.setFont(UiTheme.font(Font.PLAIN, 11));
+        smartStatusLabel.setForeground(UiTheme.TEXT_MUTED);
+        smartStatusLabel.setText("例如：请于明天下午5点前提交实验报告");
+        pasteAndRecognizeButton.setToolTipText("读取剪贴板整段文字并自动填入下方表单");
+        recognizeButton.setToolTipText("识别上方已经粘贴的文字");
+        pasteAndRecognizeButton.addActionListener(event -> pasteAndRecognize());
+        recognizeButton.addActionListener(event -> recognizeSmartText());
+
+        JPanel footer = new JPanel(new BorderLayout(8, 0));
+        footer.setOpaque(false);
+        footer.add(smartStatusLabel, BorderLayout.CENTER);
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        actions.setOpaque(false);
+        actions.add(recognizeButton);
+        actions.add(pasteAndRecognizeButton);
+        footer.add(actions, BorderLayout.EAST);
+        panel.add(footer, BorderLayout.SOUTH);
+        return panel;
+    }
+
     private JScrollPane descriptionScroll() {
         JScrollPane scroll = new JScrollPane(descriptionArea);
         scroll.setPreferredSize(new Dimension(420, 96));
@@ -229,13 +293,82 @@ public final class TaskDialog extends JDialog {
         row.setOpaque(false);
         AppButton quickButton = new AppButton("明天 17:00", AppButton.Style.SECONDARY);
         quickButton.addActionListener(event -> {
-            LocalDateTime tomorrow = LocalDateTime.now().plusDays(1)
-                    .withHour(17).withMinute(0).withSecond(0).withNano(0);
-            dueField.setText(UiSupport.formatDateTime(tomorrow));
+            dueField.setText("明天 17:00");
         });
         row.add(dueField, BorderLayout.CENTER);
         row.add(quickButton, BorderLayout.EAST);
         return row;
+    }
+
+    private void pasteAndRecognize() {
+        try {
+            Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+            if (!clipboard.isDataFlavorAvailable(DataFlavor.stringFlavor)) {
+                setSmartStatus("剪贴板中没有可识别的文本。", UiTheme.WARNING);
+                return;
+            }
+            Object data = clipboard.getData(DataFlavor.stringFlavor);
+            String text = data == null ? "" : data.toString();
+            if (text.isBlank()) {
+                setSmartStatus("剪贴板中没有可识别的文本。", UiTheme.WARNING);
+                return;
+            }
+            smartPasteArea.setText(text);
+            smartPasteArea.setCaretPosition(0);
+            recognizeSmartText();
+        } catch (RuntimeException exception) {
+            setSmartStatus("读取剪贴板失败：" + exception.getMessage(), UiTheme.DANGER);
+        } catch (Exception exception) {
+            setSmartStatus("读取剪贴板失败：" + exception.getMessage(), UiTheme.DANGER);
+        }
+    }
+
+    private void recognizeSmartText() {
+        String raw = smartPasteArea.getText();
+        if (raw == null || raw.isBlank()) {
+            setSmartStatus("请先粘贴或输入一段通知文字。", UiTheme.WARNING);
+            smartPasteArea.requestFocusInWindow();
+            return;
+        }
+        try {
+            List<TaskDraft> drafts = layer.messageParser().parseMessage(raw);
+            TaskDraft selected = drafts.isEmpty()
+                    ? layer.messageParser().parseTask(raw)
+                    : drafts.get(0);
+            String recognizedTitle = selected.getTitle();
+            if (recognizedTitle != null && !recognizedTitle.isBlank()) {
+                titleField.setText(recognizedTitle);
+            }
+            LocalDateTime dueAt = selected.getDueAt();
+            dueField.setText(dueAt == null ? "" : UiSupport.formatDateTime(dueAt));
+            descriptionArea.setText(raw.strip());
+            descriptionArea.setCaretPosition(0);
+
+            if (selected.needsReview()) {
+                setSmartStatus("已填入基础信息，但还需要核对：" + selected.getWarning(),
+                        UiTheme.WARNING);
+                dueField.requestFocusInWindow();
+            } else if (drafts.size() > 1) {
+                setSmartStatus("识别到 " + drafts.size()
+                        + " 项任务，已填入第一项；批量导入请使用“导入通知”。",
+                        UiTheme.WARNING);
+                saveButton.requestFocusInWindow();
+            } else if (dueAt != null) {
+                setSmartStatus("已提取标题和截止时间，可直接保存。", UiTheme.SUCCESS);
+                saveButton.requestFocusInWindow();
+            } else {
+                setSmartStatus("已提取标题，但没有识别到截止时间。", UiTheme.WARNING);
+                dueField.requestFocusInWindow();
+            }
+        } catch (RuntimeException exception) {
+            setSmartStatus("无法识别：" + exception.getMessage(), UiTheme.DANGER);
+            titleField.requestFocusInWindow();
+        }
+    }
+
+    private void setSmartStatus(String message, java.awt.Color color) {
+        smartStatusLabel.setText(message == null || message.isBlank() ? " " : message);
+        smartStatusLabel.setForeground(color);
     }
 
     private void addField(JPanel form, int row, String labelText, JComponent field) {
@@ -287,19 +420,59 @@ public final class TaskDialog extends JDialog {
     @SuppressWarnings("unchecked")
     private void save(ActionEvent event) {
         errorLabel.setText(" ");
-        String title = titleField.getText() == null ? "" : titleField.getText().trim();
-        if (title.isEmpty()) {
+        String enteredTitle = titleField.getText() == null
+                ? ""
+                : titleField.getText().trim();
+        if (enteredTitle.isEmpty()) {
             showError("任务标题不能为空");
             titleField.requestFocusInWindow();
             return;
         }
 
-        LocalDateTime dueAt;
+        String title = enteredTitle;
+        LocalDateTime dueAt = null;
+        String description = descriptionArea.getText() == null
+                ? ""
+                : descriptionArea.getText().strip();
+        String rawDeadline = dueField.getText() == null
+                ? ""
+                : dueField.getText().strip();
         try {
-            dueAt = UiSupport.parseDeadline(dueField.getText());
-        } catch (IllegalArgumentException exception) {
-            showError(exception.getMessage());
-            dueField.requestFocusInWindow();
+            if (!rawDeadline.isBlank()) {
+                try {
+                    dueAt = UiSupport.parseDeadline(
+                            rawDeadline, layer.messageParser());
+                } catch (IllegalArgumentException exception) {
+                    int choice = JOptionPane.showConfirmDialog(this,
+                            "暂时无法把这个 DDL 识别成具体日期：\n"
+                                    + rawDeadline
+                                    + "\n\n仍要保存吗？\n"
+                                    + "选择“是”后，原文会保存在描述中，"
+                                    + "但不会参与提醒和日期统计。",
+                            "DDL 暂未识别",
+                            JOptionPane.YES_NO_OPTION,
+                            JOptionPane.WARNING_MESSAGE);
+                    if (choice != JOptionPane.YES_OPTION) {
+                        dueField.requestFocusInWindow();
+                        return;
+                    }
+                    description = appendUnparsedDeadline(description, rawDeadline);
+                }
+            } else if (existing == null) {
+                try {
+                    TaskDraft parsed = layer.messageParser().parseTask(enteredTitle);
+                    if (!parsed.needsReview()
+                            && parsed.getTitle() != null
+                            && !parsed.getTitle().isBlank()) {
+                        title = parsed.getTitle();
+                        dueAt = parsed.getDueAt();
+                    }
+                } catch (RuntimeException ignored) {
+                    // A normal title without a recognizable date remains unchanged.
+                }
+            }
+        } catch (RuntimeException exception) {
+            showError("截止时间解析失败：" + exception.getMessage());
             return;
         }
 
@@ -314,9 +487,7 @@ public final class TaskDialog extends JDialog {
         try {
             Task draft = existing == null ? new Task() : copy(existing);
             draft.setTitle(title);
-            draft.setDescription(descriptionArea.getText() == null
-                    ? ""
-                    : descriptionArea.getText().strip());
+            draft.setDescription(description);
             draft.setCourseId(courseChoice == null ? null : courseChoice.value());
             draft.setDueAt(dueAt);
             draft.setPriority(priority);
@@ -344,6 +515,17 @@ public final class TaskDialog extends JDialog {
 
     private void showError(String message) {
         errorLabel.setText(message == null || message.isBlank() ? "操作失败" : message);
+    }
+
+    private static String appendUnparsedDeadline(String description, String rawDeadline) {
+        String note = "DDL原文：" + rawDeadline;
+        if (description == null || description.isBlank()) {
+            return note;
+        }
+        if (description.contains(note)) {
+            return description;
+        }
+        return description + "\n" + note;
     }
 
     private static Task copy(Task source) {

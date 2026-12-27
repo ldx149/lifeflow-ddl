@@ -86,7 +86,8 @@ public final class NotificationImportDialog extends JDialog {
     private final JTextArea resultArea = new JTextArea(3, 20);
     private final JLabel messageLabel = new JLabel(" ");
     private final AppButton parseButton = new AppButton("解析预览", AppButton.Style.PRIMARY);
-    private final AppButton pasteButton = new AppButton("粘贴", AppButton.Style.SECONDARY);
+    private final AppButton pasteButton =
+            new AppButton("粘贴并解析", AppButton.Style.SECONDARY);
     private final AppButton clearButton = new AppButton("清空", AppButton.Style.GHOST);
     private final AppButton markReviewedButton =
             new AppButton("标记已核对", AppButton.Style.SECONDARY);
@@ -242,7 +243,7 @@ public final class NotificationImportDialog extends JDialog {
                 BorderLayout.WEST);
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         actions.setOpaque(false);
-        pasteButton.setToolTipText("从剪贴板读取通知文本");
+        pasteButton.setToolTipText("从剪贴板读取通知文本并立即生成任务草稿");
         actions.add(pasteButton);
         actions.add(clearButton);
         header.add(actions, BorderLayout.EAST);
@@ -430,7 +431,7 @@ public final class NotificationImportDialog extends JDialog {
             noticeArea.setText(text);
             noticeArea.setCaretPosition(0);
             noticeArea.requestFocusInWindow();
-            showMessage("已粘贴通知内容，请点击“解析预览”。", UiTheme.TEXT_MUTED);
+            parseNotice();
         } catch (RuntimeException exception) {
             showMessage("粘贴失败：" + exception.getMessage(), UiTheme.DANGER);
         } catch (Exception exception) {

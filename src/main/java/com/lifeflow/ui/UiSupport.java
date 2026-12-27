@@ -5,6 +5,8 @@ import com.lifeflow.model.TaskPriority;
 import com.lifeflow.model.TaskStatus;
 import com.lifeflow.model.User;
 import com.lifeflow.notification.ImportResult;
+import com.lifeflow.parser.MessageParser;
+import com.lifeflow.parser.TaskDraft;
 
 import java.io.File;
 import java.time.LocalDate;
@@ -43,14 +45,21 @@ public final class UiSupport {
      * 将输入框中的文本解析为截止时间；空白表示不设置截止时间。
      */
     public static LocalDateTime parseDeadline(String text) {
+        return parseDeadline(text, new MessageParser());
+    }
+
+    /**
+     * 使用指定解析器解析自然日期，例如“明天下午5点”“周五18:00”或标准日期时间。
+     */
+    public static LocalDateTime parseDeadline(String text, MessageParser parser) {
         if (text == null || text.isBlank()) {
             return null;
         }
         try {
-            return LocalDateTime.parse(text.trim(), DATE_TIME_FORMAT);
-        } catch (DateTimeParseException exception) {
-            throw new IllegalArgumentException(
-                    "截止时间格式应为 yyyy-MM-dd HH:mm，例如 2026-12-30 17:00");
+            TaskDraft draft = parser.parseDeadline(text);
+            return draft.getDueAt();
+        } catch (RuntimeException exception) {
+            throw new IllegalArgumentException(exception.getMessage(), exception);
         }
     }
 

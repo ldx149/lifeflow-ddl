@@ -7,6 +7,7 @@ import com.lifeflow.model.TaskStatus;
 import com.lifeflow.model.User;
 import com.lifeflow.model.UserRole;
 import com.lifeflow.notification.ImportResult;
+import com.lifeflow.parser.MessageParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -37,9 +38,16 @@ class UiSupportTest {
         assertEquals("2026-12-30 17:00",
                 UiSupport.formatDateTime(LocalDateTime.of(2026, 12, 30, 17, 0)));
         assertEquals("—", UiSupport.formatDateTime(null));
+        MessageParser parser = new MessageParser(LocalDate.of(2026, 11, 11));
+        assertEquals(LocalDateTime.of(2026, 11, 12, 17, 0),
+                UiSupport.parseDeadline("明天下午5点", parser));
+        assertEquals(LocalDateTime.of(2026, 11, 13, 23, 59),
+                UiSupport.parseDeadline("周五", parser));
+        assertEquals(LocalDateTime.of(2026, 12, 30, 23, 59),
+                UiSupport.parseDeadline("2026/12/30", parser));
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
-                () -> UiSupport.parseDeadline("2026/12/30"));
-        assertTrue(error.getMessage().contains("yyyy-MM-dd HH:mm"));
+                () -> UiSupport.parseDeadline("下午5点", parser));
+        assertFalse(error.getMessage().isBlank());
     }
 
     @Test
