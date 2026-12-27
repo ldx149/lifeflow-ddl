@@ -95,7 +95,6 @@ public final class MainFrame extends JFrame {
     private final AppButton completeButton = new AppButton("完成任务", AppButton.Style.SECONDARY);
     private final AppButton reopenButton = new AppButton("恢复", AppButton.Style.SECONDARY);
     private final AppButton deleteButton = new AppButton("删除", AppButton.Style.DANGER);
-    private final AppButton courseButton = new AppButton("管理课程", AppButton.Style.SECONDARY);
     private final AppButton refreshButton = new AppButton("刷新", AppButton.Style.GHOST);
     private final AppButton reminderButton = new AppButton("提醒", AppButton.Style.SECONDARY);
     private final AppButton statisticsButton = new AppButton("统计", AppButton.Style.GHOST);
@@ -187,7 +186,6 @@ public final class MainFrame extends JFrame {
         completeButton.setToolTipText("将选中任务标记为已完成");
         reopenButton.setToolTipText("将选中任务恢复为待完成");
         deleteButton.setToolTipText("删除选中任务（Delete）");
-        courseButton.setToolTipText("新增、启用或停用课程");
         refreshButton.setToolTipText("重新加载数据（F5）");
         reminderButton.setToolTipText("查看或设置选中任务的提醒");
         statisticsButton.setToolTipText("查看全部任务统计");
@@ -201,7 +199,6 @@ public final class MainFrame extends JFrame {
         completeButton.addActionListener(event -> changeStatus(TaskStatus.COMPLETED));
         reopenButton.addActionListener(event -> changeStatus(TaskStatus.PENDING));
         deleteButton.addActionListener(event -> deleteSelectedTask());
-        courseButton.addActionListener(event -> manageCourses());
         refreshButton.addActionListener(event -> reloadWithSelection());
         reminderButton.addActionListener(event -> manageReminder());
         statisticsButton.addActionListener(event -> showStatistics());
@@ -325,7 +322,6 @@ public final class MainFrame extends JFrame {
         right.setOpaque(false);
         right.add(statisticsButton);
         right.add(exportButton);
-        right.add(courseButton);
         right.add(refreshButton);
 
         bar.add(left, BorderLayout.WEST);
@@ -717,16 +713,6 @@ public final class MainFrame extends JFrame {
             loadData(null);
         } catch (RuntimeException exception) {
             alert("删除失败", exception.getMessage());
-        }
-    }
-
-    private void manageCourses() {
-        try {
-            if (CourseDialog.show(this, layer)) {
-                reloadWithSelection();
-            }
-        } catch (RuntimeException exception) {
-            alert("课程管理失败", exception.getMessage());
         }
     }
 

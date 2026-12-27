@@ -1,6 +1,5 @@
 package com.lifeflow.ui;
 
-import com.lifeflow.model.Course;
 import com.lifeflow.model.Task;
 import com.lifeflow.model.TaskPriority;
 import com.lifeflow.model.TaskStatus;
@@ -21,8 +20,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * 与 Swing 无关的界面辅助逻辑，便于单元测试。
@@ -36,8 +33,6 @@ public final class UiSupport {
             DateTimeFormatter.ofPattern("H:mm").withResolverStyle(ResolverStyle.STRICT);
     private static final DateTimeFormatter DRAFT_TIME_OUTPUT =
             DateTimeFormatter.ofPattern("HH:mm");
-    private static final Pattern COURSE_WORD =
-            Pattern.compile("[a-z][a-z0-9]{2,}", Pattern.CASE_INSENSITIVE);
 
     private UiSupport() {
     }
@@ -112,64 +107,6 @@ public final class UiSupport {
 
     public static String formatPercent(double value) {
         return String.format(Locale.ROOT, "%.1f%%", value);
-    }
-
-    /**
-     * 从通知文字中匹配课程名称、课程代码或英文关键词。
-     *
-     * <p>多个课程得分相同或没有明确匹配时返回 null，避免盲目关联。</p>
-     */
-    public static Course inferCourse(String text, List<Course> courses) {
-        if (text == null || text.isBlank() || courses == null || courses.isEmpty()) {
-            return null;
-        }
-        String haystack = normalizeCourseText(text);
-        Course best = null;
-        int bestScore = 0;
-        boolean tied = false;
-        for (Course course : courses) {
-            if (course == null) {
-                continue;
-            }
-            int score = Math.max(
-                    courseMatchScore(haystack, course.getName()),
-                    courseMatchScore(haystack, course.getCode()));
-            if (score == 0) {
-                continue;
-            }
-            if (score > bestScore) {
-                best = course;
-                bestScore = score;
-                tied = false;
-            } else if (score == bestScore) {
-                tied = true;
-            }
-        }
-        return tied ? null : best;
-    }
-
-    private static int courseMatchScore(String haystack, String candidate) {
-        if (candidate == null || candidate.isBlank()) {
-            return 0;
-        }
-        String normalized = normalizeCourseText(candidate);
-        int best = 0;
-        if (normalized.length() >= 3 && haystack.contains(normalized)) {
-            best = normalized.length() * 10;
-        }
-        Matcher words = COURSE_WORD.matcher(candidate);
-        while (words.find()) {
-            String word = words.group().toLowerCase(Locale.ROOT);
-            if (word.length() >= 3 && haystack.contains(word)) {
-                best = Math.max(best, word.length() * 8);
-            }
-        }
-        return best;
-    }
-
-    private static String normalizeCourseText(String text) {
-        return text.toLowerCase(Locale.ROOT)
-                .replaceAll("[\\s，,。.!！?？:：;；、()（）\\[\\]【】《》“”\"'·_-]+", "");
     }
 
     /**

@@ -1,7 +1,6 @@
 package com.lifeflow.ui;
 
 import com.lifeflow.model.IncomingMessage;
-import com.lifeflow.model.Course;
 import com.lifeflow.model.Task;
 import com.lifeflow.model.TaskPriority;
 import com.lifeflow.model.TaskStatus;
@@ -26,7 +25,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -67,25 +65,6 @@ class UiSupportTest {
         assertEquals(new File("out/tasks.csv"),
                 UiSupport.withCsvExtension(new File("out/tasks")));
         assertNull(UiSupport.withCsvExtension(null));
-    }
-
-    @Test
-    void infersCourseFromNameCodeOrDistinctiveKeywordWithoutGuessing() {
-        Course javaCourse = new Course("Java 程序设计", "JAVA-01");
-        javaCourse.setId(1L);
-        Course practice = new Course("软件工程实训", "SE-01");
-        practice.setId(2L);
-        List<Course> courses = List.of(javaCourse, practice);
-
-        assertSame(javaCourse,
-                UiSupport.inferCourse("JAVA-01 第六次作业：查找与排序", courses));
-        assertSame(javaCourse,
-                UiSupport.inferCourse("Java 课程作业请按时提交", courses));
-        assertSame(practice,
-                UiSupport.inferCourse("软件工程实训本周任务安排", courses));
-        assertNull(UiSupport.inferCourse("理论课第六次作业：查找与排序", courses));
-        assertNull(UiSupport.inferCourse("本次实训课任务安排", courses));
-        assertNull(UiSupport.inferCourse("周末交流音乐会通知", courses));
     }
 
     @Test

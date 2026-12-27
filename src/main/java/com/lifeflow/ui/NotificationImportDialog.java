@@ -2,7 +2,6 @@ package com.lifeflow.ui;
 
 import com.lifeflow.DataLayer;
 import com.lifeflow.common.ServiceResult;
-import com.lifeflow.model.Course;
 import com.lifeflow.model.TaskPriority;
 import com.lifeflow.model.User;
 import com.lifeflow.notification.ImportOptions;
@@ -56,8 +55,6 @@ public final class NotificationImportDialog extends JDialog {
     private final User currentUser;
 
     private final JTextArea noticeArea = new JTextArea(5, 50);
-    private final JComboBox<UiChoice<Long>> courseCombo =
-            new JComboBox<UiChoice<Long>>();
     private final JComboBox<UiChoice<Long>> assigneeCombo =
             new JComboBox<UiChoice<Long>>();
     private final JComboBox<UiChoice<TaskPriority>> priorityCombo =
@@ -165,11 +162,6 @@ public final class NotificationImportDialog extends JDialog {
     }
 
     private void loadOptions() {
-        courseCombo.addItem(new UiChoice<Long>(null, "自动匹配（仅明确提及课程时关联）"));
-        for (Course course : layer.courseService().listCourses(false)) {
-            courseCombo.addItem(new UiChoice<Long>(
-                    course.getId(), course.getCode() + " · " + course.getName()));
-        }
         assigneeCombo.addItem(new UiChoice<Long>(null, "未分配"));
         for (User user : layer.authService().listUsers()) {
             if (user.isActive()) {
@@ -185,7 +177,6 @@ public final class NotificationImportDialog extends JDialog {
                 : null;
         selectLong(assigneeCombo, currentUserId);
         selectPriority(priorityCombo, TaskPriority.MEDIUM);
-        styleCombo(courseCombo, 280);
         styleCombo(assigneeCombo, 190);
         styleCombo(priorityCombo, 90);
     }
@@ -219,7 +210,7 @@ public final class NotificationImportDialog extends JDialog {
         JLabel title = UiTheme.label("导入通知", Font.BOLD, 22, UiTheme.TEXT);
         title.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel subtitle = UiTheme.label(
-                "粘贴课程群通知，解析成任务草稿；核对歧义后再确认批量导入。",
+                "粘贴群通知，解析成任务草稿；核对歧义后再确认批量导入。",
                 Font.PLAIN, 13, UiTheme.TEXT_MUTED);
         subtitle.setAlignmentX(Component.LEFT_ALIGNMENT);
         heading.add(title);
@@ -274,8 +265,6 @@ public final class NotificationImportDialog extends JDialog {
     private JPanel createOptionsRow() {
         JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         row.setOpaque(false);
-        row.add(UiTheme.label("课程", Font.BOLD, 12, UiTheme.TEXT));
-        row.add(courseCombo);
         row.add(UiTheme.label("默认负责人", Font.BOLD, 12, UiTheme.TEXT));
         row.add(assigneeCombo);
         row.add(UiTheme.label("默认优先级", Font.BOLD, 12, UiTheme.TEXT));
@@ -472,10 +461,6 @@ public final class NotificationImportDialog extends JDialog {
                 showMessage("未识别到可导入的任务，请检查通知内容。", UiTheme.DANGER);
                 return;
             }
-            Course inferredCourse = autoSelectCourse(raw);
-            String courseNote = inferredCourse == null
-                    ? ""
-                    : "；已自动关联课程：" + inferredCourse.getName();
             long reviewCount = drafts.stream().filter(TaskDraft::needsReview).count();
             if (reviewCount > 0) {
                 showMessage("解析到 " + drafts.size() + " 条草稿，其中 "
@@ -483,8 +468,7 @@ public final class NotificationImportDialog extends JDialog {
                         UiTheme.WARNING);
             } else {
                 showMessage("解析到 " + drafts.size()
-                        + " 条草稿，均无需核对，可直接确认导入"
-                        + courseNote + "。", UiTheme.SUCCESS);
+                        + " 条草稿，均无需核对，可直接确认导入。", UiTheme.SUCCESS);
             }
             if (draftModel.getRowCount() > 0) {
                 int selectRow = 0;
@@ -557,7 +541,6 @@ public final class NotificationImportDialog extends JDialog {
         try {
             List<TaskDraft> drafts = collectDrafts();
             ImportOptions options = ImportOptions.defaults()
-                    .withCourseId(selectedValue(courseCombo))
                     .withAssigneeId(selectedValue(assigneeCombo))
                     .withPriority(selectedValue(priorityCombo));
             ServiceResult<ImportResult> result =
@@ -607,18 +590,6 @@ public final class NotificationImportDialog extends JDialog {
         return drafts;
     }
 
-    private Course autoSelectCourse(String raw) {
-        if (selectedValue(courseCombo) != null) {
-            return null;
-        }
-        Course matched = UiSupport.inferCourse(
-                raw, layer.courseService().listCourses(false));
-        if (matched != null) {
-            selectLong(courseCombo, matched.getId());
-        }
-        return matched;
-    }
-
     private void selectDraftRow(int row) {
         if (row < 0 || row >= draftModel.getRowCount()) {
             return;
@@ -632,7 +603,6 @@ public final class NotificationImportDialog extends JDialog {
         pasteButton.setEnabled(!locked);
         clearButton.setEnabled(!locked);
         parseButton.setEnabled(!locked);
-        courseCombo.setEnabled(!locked);
         assigneeCombo.setEnabled(!locked);
         priorityCombo.setEnabled(!locked);
         draftModel.setEditable(!locked);

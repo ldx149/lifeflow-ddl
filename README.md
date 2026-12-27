@@ -39,7 +39,6 @@ LifeFlow DDL 是一个面向课程小组的 Java 截止日期与协作任务管�
   - 新建、编辑、完成、恢复和删除任务。
   - DDL 不要求固定格式，可直接输入“明天下午5点”“周五18:00”“2026/12/30”等表达；无法识别的原文也可保存到描述。
   - 新建任务只处理单条任务；复制大段通知时使用主界面的“导入通知”完成解析、预览和批量导入。
-  - 课程新增、启用和停用。
   - 全部任务、待完成、已完成、已逾期统计卡片。
   - 双击编辑、Enter 编辑、Delete 删除、Ctrl+N 新建、F5 刷新等快捷键。
   - 界面逻辑单元测试。
@@ -78,7 +77,7 @@ Linux 或 macOS：
 预期结果：
 
 ```text
-Tests run: 139, Failures: 0, Errors: 0, Skipped: 0
+Tests run: 138, Failures: 0, Errors: 0, Skipped: 0
 BUILD SUCCESS
 ```
 
@@ -310,10 +309,12 @@ layer.backupService().restore(Path.of("lifeflow-backup.db"), true);
 1. 粘贴或输入通知原文，可一次解析多条任务；点击“粘贴并解析”会读取剪贴板并直接生成草稿。
 2. 手动输入时可点击“解析预览”；带提示的草稿会在“核对提示”列标为“待核对”。
 3. 双击单元格修改标题、截止日期和时刻，选中后点击“标记已核对”清除提示。
-4. 只有通知中明确出现课程名称或课程代码时才自动匹配课程；没有写课程时保持不关联，不根据“理论课/实训”等泛化词猜测。
+4. 导入任务默认不关联课程，不再要求或自动猜测课程。
 5. 检查默认负责人和优先级后点击“确认导入”。
 
 导入完成后，结果区域会显示成功数量、已创建任务、当前仍存在而被跳过的任务及原因。删除已有任务后可以重新导入同一通知；导入成功后主界面会自动刷新任务列表、统计卡片和筛选结果。
+
+课程表和旧任务的课程信息暂时保留，用于兼容已有数据库和历史统计；当前新建任务和导入通知不再显示课程选择、自动匹配或课程管理入口。
 
 解析器会优先保留明确的作业、实验报告、申报项目等主题，过滤“提交”“完成注意按时”等碎片；导入通知时，任何可识别的日期或时刻都会优先作为 DDL 候选，不要求出现“提交、截止”等动作词。支持“十六周 周五（12月25日）”等教学周与明确日期混写；带“DDL、截止时间、deadline”等显式标记的通知会直接从前文提取任务名称；活动通知会生成完整草稿并尽量提取开始时间。
 
@@ -356,7 +357,7 @@ src/main/java/com/lifeflow/
   reminder/     提醒服务与到期认领
   statistics/   任务统计快照
   service/      登录、课程和任务业务服务
-  ui/           Swing 界面、登录、任务表单、课程管理、通知导入、提醒与统计
+  ui/           Swing 界面、登录、任务表单、通知导入、提醒与统计
   DataLayer.java 模块装配入口
 src/test/java/com/lifeflow/
   ApplicationRuntimeTest.java
@@ -377,12 +378,12 @@ src/test/java/com/lifeflow/
 | 登录 | 主界面 |
 | --- | --- |
 | ![登录](docs/screenshots/login.png) | ![主界面](docs/screenshots/main.png) |
-| **新建任务** | **课程管理** |
-| ![新建任务](docs/screenshots/task-dialog.png) | ![课程管理](docs/screenshots/course-dialog.png) |
-| **导入通知** | **导入结果** |
-| ![导入通知](docs/screenshots/import-notification.png) | ![导入结果](docs/screenshots/import-result.png) |
-| **统计概览（负责人进度）** | **任务提醒** |
-| ![统计概览](docs/screenshots/statistics.png) | ![任务提醒](docs/screenshots/reminder.png) |
+| **新建任务** | **导入通知** |
+| ![新建任务](docs/screenshots/task-dialog.png) | ![导入通知](docs/screenshots/import-notification.png) |
+| **导入结果** | **统计概览（负责人进度）** |
+| ![导入结果](docs/screenshots/import-result.png) | ![统计概览](docs/screenshots/statistics.png) |
+| **任务提醒** | |
+| ![任务提醒](docs/screenshots/reminder.png) | |
 
 ## 模块边界
 
