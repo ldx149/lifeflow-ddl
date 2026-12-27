@@ -41,6 +41,20 @@ public final class UiSupport {
         return value == null ? "—" : DATE_TIME_FORMAT.format(value);
     }
 
+    /** 根据多行通知内容计算描述框的可见行数，保持 4 到 12 行范围。 */
+    public static int descriptionRows(String text) {
+        if (text == null || text.isBlank()) {
+            return 4;
+        }
+        String normalized = text.replace("\r\n", "\n").replace('\r', '\n');
+        int visualLines = 0;
+        for (String line : normalized.split("\n", -1)) {
+            int length = line.codePointCount(0, line.length());
+            visualLines += Math.max(1, (length + 31) / 32);
+        }
+        return Math.max(4, Math.min(12, visualLines));
+    }
+
     /**
      * 将输入框中的文本解析为截止时间；空白表示不设置截止时间。
      */

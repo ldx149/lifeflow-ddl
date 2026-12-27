@@ -138,7 +138,7 @@ class NotificationHttpServerTest {
     }
 
     @Test
-    void partialDuplicateTasksReturnCreatedResultWithWarnings() throws Exception {
+    void multiTaskNoticeCreatesOneCombinedTask() throws Exception {
         ServiceResult<Task> existing = layer.taskService().createTask(new Task(
                 "提交实验报告", "", null, LocalDateTime.of(2026, 12, 30, 17, 0),
                 TaskPriority.MEDIUM, null));
@@ -147,15 +147,14 @@ class NotificationHttpServerTest {
         HttpResponse<String> response = send(post(server.getEndpoint(), MULTI_TASK_NOTICE));
 
         assertEquals(201, response.statusCode());
-        assertEquals("{\"ok\":true,\"messageId\":1,\"source\":\"http\",\"importedCount\":2,"
+        assertEquals("{\"ok\":true,\"messageId\":1,\"source\":\"http\",\"importedCount\":1,"
                         + "\"createdTasks\":["
-                        + "{\"id\":2,\"title\":\"上传附件\",\"dueAt\":\"2026-12-31T23:59\","
-                        + "\"priority\":\"medium\",\"status\":\"pending\",\"sourceType\":\"http\"},"
-                        + "{\"id\":3,\"title\":\"打印回执\",\"dueAt\":null,"
-                        + "\"priority\":\"medium\",\"status\":\"pending\",\"sourceType\":\"http\"}],"
-                        + "\"warnings\":[\"任务已存在，已跳过：提交实验报告\"]}",
+                        + "{\"id\":2,\"title\":\"提交实验报告；上传附件；打印回执\","
+                        + "\"dueAt\":\"2026-12-30T17:00\",\"priority\":\"medium\","
+                        + "\"status\":\"pending\",\"sourceType\":\"http\"}],"
+                        + "\"warnings\":[]}",
                 response.body());
-        assertEquals(3, layer.taskService().listTasks().size());
+        assertEquals(2, layer.taskService().listTasks().size());
         assertEquals(1, countMessages());
     }
 

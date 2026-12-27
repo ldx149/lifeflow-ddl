@@ -205,8 +205,10 @@ public final class TaskDialog extends JDialog {
     }
 
     private JScrollPane descriptionScroll() {
+        int rows = UiSupport.descriptionRows(descriptionArea.getText());
+        descriptionArea.setRows(rows);
         JScrollPane scroll = new JScrollPane(descriptionArea);
-        scroll.setPreferredSize(new Dimension(420, 96));
+        scroll.setPreferredSize(new Dimension(420, rows * 20 + 12));
         scroll.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER));
         return scroll;
     }

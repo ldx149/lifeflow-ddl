@@ -44,7 +44,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * 通知导入窗口：粘贴通知、解析任务草稿、核对歧义并批量导入。
+ * 通知导入窗口：粘贴通知、解析待确认事项、核对歧义并导入。
  */
 public final class NotificationImportDialog extends JDialog {
     private static final String DRAFT_HINT =
@@ -215,7 +215,7 @@ public final class NotificationImportDialog extends JDialog {
         JLabel title = UiTheme.label("导入通知", Font.BOLD, 22, UiTheme.TEXT);
         title.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel subtitle = UiTheme.label(
-                "粘贴群通知，解析成任务草稿；核对歧义后再确认批量导入。",
+                "粘贴群通知，解析成一条待确认事项；核对后再确认导入。",
                 Font.PLAIN, 13, UiTheme.TEXT_MUTED);
         subtitle.setAlignmentX(Component.LEFT_ALIGNMENT);
         heading.add(title);
@@ -250,7 +250,7 @@ public final class NotificationImportDialog extends JDialog {
         noticeArea.setLineWrap(true);
         noticeArea.setWrapStyleWord(true);
         noticeArea.setBorder(UiTheme.padding(7, 9, 7, 9));
-        noticeArea.setToolTipText("可直接粘贴通知原文，支持多条任务和中文日期表达");
+        noticeArea.setToolTipText("可直接粘贴通知原文，多条内容会合并为一条事项并保留完整描述");
         JScrollPane noticeScroll = new JScrollPane(noticeArea);
         noticeScroll.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER));
         noticeScroll.getViewport().setBackground(UiTheme.SURFACE);
