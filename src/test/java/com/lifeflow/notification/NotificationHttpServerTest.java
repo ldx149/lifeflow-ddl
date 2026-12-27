@@ -215,7 +215,7 @@ class NotificationHttpServerTest {
 
     @Test
     void unrecognizedNotificationReturnsUnprocessableEntity() throws Exception {
-        String text = "温馨提示：说明会周五举行。下周一 18:00。\n谢谢。";
+        String text = "温馨提示：系统维护已经完成。谢谢。";
 
         HttpResponse<String> response = send(post(server.getEndpoint(), text));
 

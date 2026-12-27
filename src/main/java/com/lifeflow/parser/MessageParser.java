@@ -110,7 +110,8 @@ public final class MessageParser {
                     + "|(?:[，]|(?<![0-9]),|,(?![0-9]))(?!\\s*(?:或(?:者)?|还是|" + JOINER + "))"
                     + "|\\s+(?=" + NUMBERED_BULLET + ")", FLAGS);
     private static final Pattern NOTICE_PREFIX = Pattern.compile(
-            "^\\s*(?:通知(?:如下)?|公告|温馨提示|提醒(?:如下)?)\\s*[:：]\\s*");
+            "^\\s*(?:通知(?:如下)?|公告|温馨提示|提醒(?:如下)?|"
+                    + "请留意|请注意)\\s*[:：]\\s*");
     private static final Pattern BRACKETED_HEADING = Pattern.compile(
             "^\\s*【[^】\\r\\n]{1,40}】\\s*(?=\\S)");
     private static final Pattern SALUTATION = Pattern.compile(
@@ -363,8 +364,9 @@ public final class MessageParser {
                 while (connectors.find()) {
                     String first = segment.substring(0, connectors.start());
                     String rest = segment.substring(connectors.end());
-                    Phrase left = phrase(first, today, false);
-                    if (!(isNoticeTask(left, false) && isNoticeTask(phrase(rest, today, false), false))) {
+                    Phrase left = phrase(first, today, false, true);
+                    if (!(isNoticeTask(left, false)
+                            && isNoticeTask(phrase(rest, today, false, true), false))) {
                         continue;
                     }
                     if (left.dueOn() != null && left.issue().isEmpty()) {
@@ -385,7 +387,7 @@ public final class MessageParser {
                 if (split) {
                     continue;
                 }
-                Phrase phrase = phrase(segment, today, false);
+                Phrase phrase = phrase(segment, today, false, true);
                 if (phrase.issue().isEmpty() && phrase.dueOn() == null && inherited != null) {
                     phrase = phrase.withDeadline(inherited.dueOn(), inherited.dueTime());
                 }
@@ -494,6 +496,11 @@ public final class MessageParser {
     // ── 单条短语解析 ───────────────────────────────────────────────────────
 
     private static Phrase phrase(String text, LocalDate today, boolean quick) {
+        return phrase(text, today, quick, false);
+    }
+
+    private static Phrase phrase(String text, LocalDate today,
+            boolean quick, boolean acceptAnyDate) {
         text = normalizeAcademicCalendarText(text.strip());
         text = BULLET.matcher(text).replaceAll("");
         text = NOTICE_PREFIX.matcher(text).replaceAll("");
@@ -561,7 +568,8 @@ public final class MessageParser {
                     || isAction(eventBefore)
                     || PUBLISHED_ASSIGNMENT.matcher(eventBefore).matches());
             if (!(tag != null || at != null || beforeLimit != null || followingTag != null
-                    || leading || scheduledEvent || alternative || trailingAction)) {
+                    || leading || scheduledEvent || alternative || trailingAction
+                    || acceptAnyDate)) {
                 continue;
             }
 
@@ -590,7 +598,7 @@ public final class MessageParser {
             offset = span.end();
         }
         titleParts.add(text.substring(offset));
-        String title = cleanTitle(String.join(" ", titleParts));
+        String title = cleanTitle(joinTitleParts(titleParts));
         if (deadlines.size() > 1) {
             issue = AMBIGUOUS;
         }
@@ -639,7 +647,7 @@ public final class MessageParser {
                 return true;
             }
         }
-        return title.matches("(?:注意按时|按时完成|请按时|互相转告)");
+        return title.matches("(?:注意按时|按时完成|请按时|互相转告|有?通知)");
     }
 
     private static TaskDraft fallbackNoticeDraft(String message, LocalDate today) {
@@ -878,6 +886,27 @@ public final class MessageParser {
 
     // ── 标题清理与动作判断 ─────────────────────────────────────────────────
 
+    private static String joinTitleParts(List<String> parts) {
+        StringBuilder joined = new StringBuilder();
+        char previous = 0;
+        for (String part : parts) {
+            String value = stripChars(part == null ? "" : part, TRIM);
+            if (value.isEmpty()) {
+                continue;
+            }
+            char first = value.charAt(0);
+            if (joined.length() > 0
+                    && previous < 128 && first < 128
+                    && Character.isLetterOrDigit(previous)
+                    && Character.isLetterOrDigit(first)) {
+                joined.append(' ');
+            }
+            joined.append(value);
+            previous = value.charAt(value.length() - 1);
+        }
+        return joined.toString();
+    }
+
     private static String cleanTitle(String text) {
         text = stripChars(text, TRIM);
         text = EMPTY_PARENS.matcher(text).replaceAll("");
@@ -916,16 +945,15 @@ public final class MessageParser {
     }
 
     private static boolean isNoticeTask(Phrase phrase, boolean hasContextDeadline) {
-        if (NEGATIVE.matcher(phrase.title()).lookingAt()) {
+        if (NEGATIVE.matcher(phrase.title()).lookingAt()
+                || EVENT_CANCELLED.matcher(phrase.title()).find()) {
             return false;
         }
         if (isAction(phrase.title())
                 || PUBLISHED_ASSIGNMENT.matcher(phrase.title()).matches()) {
             return true;
         }
-        if (phrase.dueOn() != null
-                && !phrase.title().isBlank()
-                && EXPLICIT_TAG.matcher(phrase.original()).find()) {
+        if (phrase.dueOn() != null && !phrase.title().isBlank()) {
             return true;
         }
         String name = eventTitle(phrase.title());

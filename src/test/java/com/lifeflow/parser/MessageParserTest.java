@@ -292,8 +292,11 @@ class MessageParserTest {
     }
 
     @Test
-    void noticeWithoutActionHasNoDrafts() {
-        assertEquals(List.of(), drafts("温馨提示：说明会周五举行。下周一 18:00。\n谢谢。"));
+    void noticeDateAloneCreatesADraftWithoutRequiringAnActionWord() {
+        assertEquals(List.of(task("说明会举行", LocalDate.of(2026, 11, 13))),
+                drafts("温馨提示：说明会周五举行。下周一 18:00。\n谢谢。"));
+        assertEquals(List.of(task("系统更新", LocalDate.of(2026, 12, 25))),
+                drafts("请留意：系统12月25日更新。"));
     }
 
     // ── 作业公告 ────────────────────────────────────────────────────────────
