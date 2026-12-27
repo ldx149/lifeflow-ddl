@@ -3,6 +3,7 @@ package com.lifeflow.ui;
 import com.lifeflow.DataLayer;
 import com.lifeflow.common.ServiceResult;
 import com.lifeflow.model.Course;
+import com.lifeflow.model.Task;
 import com.lifeflow.model.TaskPriority;
 import com.lifeflow.model.User;
 import com.lifeflow.statistics.TaskStatistics;
@@ -15,6 +16,7 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.KeyStroke;
 import javax.swing.table.DefaultTableCellRenderer;
@@ -22,6 +24,7 @@ import javax.swing.table.DefaultTableModel;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -145,19 +148,71 @@ public final class StatisticsDialog extends JDialog {
     }
 
     private JPanel createBreakdownPanel() {
-        JPanel panel = new JPanel(new BorderLayout(0, 8));
+        JPanel panel = new JPanel(new BorderLayout());
         panel.setOpaque(false);
-        panel.add(UiTheme.label("分类明细", Font.BOLD, 14, UiTheme.TEXT),
-                BorderLayout.NORTH);
+        JTabbedPane tabs = new JTabbedPane();
+        tabs.setFont(UiTheme.font(Font.BOLD, 13));
+        tabs.setBackground(UiTheme.SURFACE);
+        tabs.addTab("负责人进度", createAssigneeProgressPanel());
+        tabs.addTab("分类明细", createCategoryTablePanel());
+        panel.add(tabs, BorderLayout.CENTER);
+        return panel;
+    }
 
+    private JPanel createCategoryTablePanel() {
         JTable table = new JTable(buildTableModel());
         styleTable(table);
+        styleCategoryColumns(table);
         JScrollPane scroll = new JScrollPane(table);
         scroll.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER));
         scroll.getViewport().setBackground(UiTheme.SURFACE);
         scroll.setPreferredSize(new Dimension(720, 300));
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.setOpaque(false);
         panel.add(scroll, BorderLayout.CENTER);
         return panel;
+    }
+
+    private JPanel createAssigneeProgressPanel() {
+        JTable table = new JTable(buildAssigneeProgressModel());
+        styleTable(table);
+        styleProgressColumns(table);
+        JScrollPane scroll = new JScrollPane(table);
+        scroll.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER));
+        scroll.getViewport().setBackground(UiTheme.SURFACE);
+        scroll.setPreferredSize(new Dimension(720, 280));
+
+        JPanel panel = new JPanel(new BorderLayout(0, 6));
+        panel.setOpaque(false);
+        panel.add(UiTheme.label(
+                "按负责人统计总任务、待完成、已完成、逾期和完成率；逾期只统计截止时间已过的待完成任务。",
+                Font.PLAIN, 12, UiTheme.TEXT_MUTED), BorderLayout.NORTH);
+        panel.add(scroll, BorderLayout.CENTER);
+        return panel;
+    }
+
+    private DefaultTableModel buildAssigneeProgressModel() {
+        DefaultTableModel model = new DefaultTableModel(
+                new Object[] {"负责人", "总任务", "待完成", "已完成", "逾期", "完成率"}, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        List<Task> tasks = layer.taskService().listTasks();
+        List<User> users = layer.authService().listUsers();
+        for (AssigneeProgress progress
+                : UiSupport.assigneeProgress(tasks, users, generatedAt)) {
+            model.addRow(new Object[] {
+                    progress.getName(),
+                    progress.getTotal(),
+                    progress.getPending(),
+                    progress.getCompleted(),
+                    progress.getOverdue(),
+                    UiSupport.formatPercent(progress.getCompletionRate())
+            });
+        }
+        return model;
     }
 
     private DefaultTableModel buildTableModel() {
@@ -240,7 +295,9 @@ public final class StatisticsDialog extends JDialog {
         header.setFont(UiTheme.font(Font.BOLD, 12));
         header.setBorder(UiTheme.padding(8, 10, 8, 10));
         table.getTableHeader().setDefaultRenderer(header);
+    }
 
+    private void styleCategoryColumns(JTable table) {
         DefaultTableCellRenderer countRenderer = new DefaultTableCellRenderer();
         countRenderer.setHorizontalAlignment(JLabel.RIGHT);
         countRenderer.setBorder(UiTheme.padding(0, 10, 0, 12));
@@ -248,6 +305,38 @@ public final class StatisticsDialog extends JDialog {
         table.getColumnModel().getColumn(0).setPreferredWidth(90);
         table.getColumnModel().getColumn(1).setPreferredWidth(380);
         table.getColumnModel().getColumn(2).setPreferredWidth(80);
+    }
+
+    private void styleProgressColumns(JTable table) {
+        DefaultTableCellRenderer numberRenderer = new DefaultTableCellRenderer();
+        numberRenderer.setHorizontalAlignment(JLabel.RIGHT);
+        numberRenderer.setBorder(UiTheme.padding(0, 10, 0, 12));
+        for (int column = 1; column < table.getColumnCount(); column++) {
+            table.getColumnModel().getColumn(column).setCellRenderer(numberRenderer);
+        }
+        DefaultTableCellRenderer overdueRenderer = new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable source, Object value,
+                    boolean isSelected, boolean hasFocus, int row, int column) {
+                Component component = super.getTableCellRendererComponent(
+                        source, value, isSelected, hasFocus, row, column);
+                setHorizontalAlignment(JLabel.RIGHT);
+                setBorder(UiTheme.padding(0, 10, 0, 12));
+                if (!isSelected) {
+                    setForeground(value instanceof Number number && number.intValue() > 0
+                            ? UiTheme.DANGER
+                            : UiTheme.TEXT);
+                }
+                return component;
+            }
+        };
+        table.getColumnModel().getColumn(4).setCellRenderer(overdueRenderer);
+        table.getColumnModel().getColumn(0).setPreferredWidth(220);
+        table.getColumnModel().getColumn(1).setPreferredWidth(80);
+        table.getColumnModel().getColumn(2).setPreferredWidth(80);
+        table.getColumnModel().getColumn(3).setPreferredWidth(80);
+        table.getColumnModel().getColumn(4).setPreferredWidth(70);
+        table.getColumnModel().getColumn(5).setPreferredWidth(90);
     }
 
     private void exportStatistics() {
@@ -265,7 +354,7 @@ public final class StatisticsDialog extends JDialog {
         if (target == null) {
             return;
         }
-        if (!target.equals(selected) && target.exists()) {
+        if (UiSupport.needsOverwritePrompt(target)) {
             int choice = JOptionPane.showConfirmDialog(this,
                     "文件已存在：\n" + target.getAbsolutePath() + "\n是否覆盖？",
                     "确认覆盖", JOptionPane.YES_NO_OPTION);

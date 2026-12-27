@@ -1,12 +1,22 @@
 package com.lifeflow.ui;
 
+import com.lifeflow.model.IncomingMessage;
 import com.lifeflow.model.Task;
 import com.lifeflow.model.TaskPriority;
 import com.lifeflow.model.TaskStatus;
+import com.lifeflow.model.User;
+import com.lifeflow.model.UserRole;
+import com.lifeflow.notification.ImportResult;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +57,101 @@ class UiSupportTest {
         assertEquals(new File("out/tasks.csv"),
                 UiSupport.withCsvExtension(new File("out/tasks")));
         assertNull(UiSupport.withCsvExtension(null));
+    }
+
+    @Test
+    void parsesDraftDatesAndTimesForImportPreview() {
+        assertEquals(LocalDate.of(2026, 12, 31), UiSupport.parseDraftDate("2026-12-31"));
+        assertEquals(LocalDate.of(2026, 2, 3), UiSupport.parseDraftDate("2026-2-3"));
+        assertNull(UiSupport.parseDraftDate(""));
+        IllegalArgumentException dateError = assertThrows(IllegalArgumentException.class,
+                () -> UiSupport.parseDraftDate("2026/12/31"));
+        assertTrue(dateError.getMessage().contains("yyyy-MM-dd"));
+
+        assertEquals(LocalTime.of(17, 0), UiSupport.parseDraftTime("17:00"));
+        assertEquals(LocalTime.of(9, 30), UiSupport.parseDraftTime("9:30"));
+        assertNull(UiSupport.parseDraftTime("  "));
+        IllegalArgumentException timeError = assertThrows(IllegalArgumentException.class,
+                () -> UiSupport.parseDraftTime("下午5点"));
+        assertTrue(timeError.getMessage().contains("HH:mm"));
+
+        assertEquals("2026-02-03", UiSupport.formatDraftDate(LocalDate.of(2026, 2, 3)));
+        assertEquals("09:30", UiSupport.formatDraftTime(LocalTime.of(9, 30)));
+        assertEquals("", UiSupport.formatDraftDate(null));
+        assertEquals("", UiSupport.formatDraftTime(null));
+    }
+
+    @Test
+    void formatsImportResultsWithCreatedAndSkippedTasks() {
+        Task created = task(1, "提交实验报告", "", null,
+                LocalDateTime.of(2026, 12, 31, 17, 0), TaskStatus.PENDING, null);
+        ImportResult result = new ImportResult(
+                new IncomingMessage("text_import", "通知原文", "hash"),
+                List.of(created),
+                List.of("任务已存在，已跳过：旧任务"));
+
+        String summary = UiSupport.formatImportResult(result);
+
+        assertTrue(summary.contains("成功 1 条"));
+        assertTrue(summary.contains("跳过 1 条"));
+        assertTrue(summary.contains("已创建任务"));
+        assertTrue(summary.contains("提交实验报告"));
+        assertTrue(summary.contains("任务已存在，已跳过：旧任务"));
+        assertEquals("", UiSupport.formatImportResult(null));
+    }
+
+    @Test
+    void promptsForOverwriteWheneverFinalCsvFileExists(@TempDir Path directory)
+            throws IOException {
+        File existing = directory.resolve("existing.csv").toFile();
+        Files.writeString(existing.toPath(), "old");
+        File missing = directory.resolve("missing.csv").toFile();
+
+        assertTrue(UiSupport.needsOverwritePrompt(existing));
+        assertFalse(UiSupport.needsOverwritePrompt(missing));
+        assertFalse(UiSupport.needsOverwritePrompt(null));
+        assertTrue(UiSupport.needsOverwritePrompt(
+                UiSupport.withCsvExtension(directory.resolve("existing").toFile())));
+    }
+
+    @Test
+    void buildsAssigneeProgressWithOverdueAndCompletionRate() {
+        LocalDateTime now = LocalDateTime.of(2026, 12, 27, 12, 0);
+        List<User> users = List.of(
+                user(1L, "alice", "Alice", true),
+                user(2L, "bob", "Bob", false),
+                user(3L, "carol", "Carol", true));
+        List<Task> tasks = List.of(
+                task(1, "Alice 待完成", "", null, now.minusHours(1),
+                        TaskStatus.PENDING, 1L),
+                task(2, "Alice 已完成", "", null, now.plusDays(1),
+                        TaskStatus.COMPLETED, 1L),
+                task(3, "Bob 待完成", "", null, now.plusDays(2),
+                        TaskStatus.PENDING, 2L),
+                task(4, "未分配任务", "", null, now.plusDays(3),
+                        TaskStatus.PENDING, null),
+                task(5, "未知成员任务", "", null, now.plusDays(4),
+                        TaskStatus.PENDING, 99L));
+
+        List<AssigneeProgress> progress = UiSupport.assigneeProgress(tasks, users, now);
+
+        assertEquals(5, progress.size());
+        AssigneeProgress alice = progress.get(0);
+        assertEquals("Alice", alice.getName());
+        assertEquals(2, alice.getTotal());
+        assertEquals(1, alice.getPending());
+        assertEquals(1, alice.getCompleted());
+        assertEquals(1, alice.getOverdue());
+        assertEquals(50.0, alice.getCompletionRate());
+        assertEquals("Bob（已停用）", progress.get(1).getName());
+        assertEquals(1, progress.get(1).getTotal());
+        assertEquals("Carol", progress.get(2).getName());
+        assertEquals(0, progress.get(2).getTotal());
+        assertEquals(0.0, progress.get(2).getCompletionRate());
+        assertEquals("未知成员（99）", progress.get(3).getName());
+        assertEquals(1, progress.get(3).getTotal());
+        assertEquals("未分配", progress.get(4).getName());
+        assertTrue(progress.get(4).isUnassigned());
     }
 
     @Test
@@ -131,5 +236,12 @@ class UiSupportTest {
         task.setId(id);
         task.setStatus(status);
         return task;
+    }
+
+    private static User user(long id, String username, String displayName, boolean active) {
+        User user = new User(username, "hash", displayName, UserRole.MEMBER);
+        user.setId(id);
+        user.setActive(active);
+        return user;
     }
 }

@@ -2,7 +2,7 @@
 
 LifeFlow DDL 是一个面向课程小组的 Java 截止日期与协作任务管理系统。
 
-当前仓库已完成项目基础工程、成员 1 的数据层、成员 2 的 Swing 桌面界面、成员 3 的解析、消息导入与本机 HTTP 通知接口，以及成员 4 的提醒、统计与导出模块。
+当前仓库已完成项目基础工程、成员 1 的数据层、成员 2 的 Swing 桌面界面及其第二轮通知导入、负责人进度和 CSV 覆盖确认、成员 3 的解析、消息导入与本机 HTTP 通知接口，以及成员 4 的提醒、统计、备份恢复与导出模块。
 
 ## 技术栈
 
@@ -51,7 +51,12 @@ LifeFlow DDL 是一个面向课程小组的 Java 截止日期与协作任务管�
   - 主界面“提醒”入口，以及 30 秒轮询并在到期时弹出通知。
   - 统计概览：全部/待完成/已完成/已逾期/今日到期/7天内到期/完成率/未设置截止，并可按状态、优先级、课程和负责人查看明细。
   - 主界面“统计”和“导出”入口；任务列表和统计快照可导出为带 BOM 的 UTF-8 CSV。
-- 数据层、界面逻辑、解析器、消息导入、本机 HTTP 接口、提醒、统计和导出的自动化测试。
+- 成员 2 第二轮界面完善：
+  - 任务界面新增“导入通知”入口，支持粘贴通知、解析任务草稿、编辑标题与截止时间、标记已核对和批量导入。
+  - 导入结果展示成功数量、已创建任务、被跳过的任务和错误信息；重复通知和带提示的草稿有明确说明。
+  - 统计窗口新增“负责人进度”页签，显示每位负责人的总任务、待完成、已完成、逾期和完成率。
+  - 任务 CSV 与统计 CSV 在最终文件已存在时一定会先询问是否覆盖。
+- 数据层、界面逻辑、解析器、消息导入、本机 HTTP 接口、提醒、统计、备份恢复和导出的自动化测试。
 
 ## 开发环境
 
@@ -72,7 +77,7 @@ Linux 或 macOS：
 预期结果：
 
 ```text
-Tests run: 120, Failures: 0, Errors: 0, Skipped: 0
+Tests run: 133, Failures: 0, Errors: 0, Skipped: 0
 BUILD SUCCESS
 ```
 
@@ -296,6 +301,19 @@ layer.exportService().exportStatistics(
 - CSV 使用 UTF-8 编码并带 BOM，字段内的逗号、引号和换行会按 CSV 规则转义。
 - 导出仅写入用户选择的文件，不会修改数据库。
 
+## 成员 2 模块：通知导入与负责人进度
+
+主界面工具栏的“导入通知”（Ctrl+I）打开导入窗口：
+
+1. 粘贴或输入通知原文，可一次解析多条任务。
+2. 点击“解析预览”生成任务草稿；带提示的草稿会在“核对提示”列标为“待核对”。
+3. 双击单元格修改标题、截止日期和时刻，选中后点击“标记已核对”清除提示。
+4. 选择默认课程、负责人和优先级，点击“确认导入”。
+
+导入完成后，结果区域会显示成功数量、已创建任务、被跳过的任务及原因；同一通知内容不能重复导入。导入成功后主界面会自动刷新任务列表、统计卡片和筛选结果。
+
+统计窗口的“负责人进度”页签展示每位负责人的总任务、待完成、已完成、逾期和完成率；导出任务 CSV 或统计 CSV 时，只要最终文件已经存在，就会先询问是否覆盖。
+
 ## 演示数据
 
 管理员：
@@ -331,11 +349,12 @@ src/main/java/com/lifeflow/
   reminder/     提醒服务与到期认领
   statistics/   任务统计快照
   service/      登录、课程和任务业务服务
-  ui/           Swing 界面、登录、任务表单、课程管理、提醒与统计
+  ui/           Swing 界面、登录、任务表单、课程管理、通知导入、提醒与统计
   DataLayer.java 模块装配入口
 src/test/java/com/lifeflow/
   MemberOneIntegrationTest.java
   MemberFourIntegrationTest.java
+  ui/DraftEntryTest.java
   ui/UiSupportTest.java
   MemberThreeIntegrationTest.java
   notification/MessageHashTest.java
@@ -351,8 +370,14 @@ src/test/java/com/lifeflow/
 | ![登录](docs/screenshots/login.png) | ![主界面](docs/screenshots/main.png) |
 | **新建任务** | **课程管理** |
 | ![新建任务](docs/screenshots/task-dialog.png) | ![课程管理](docs/screenshots/course-dialog.png) |
-| **统计概览** | **任务提醒** |
+| **导入通知** | **导入结果** |
+| ![导入通知](docs/screenshots/import-notification.png) | ![导入结果](docs/screenshots/import-result.png) |
+| **统计概览（负责人进度）** | **任务提醒** |
 | ![统计概览](docs/screenshots/statistics.png) | ![任务提醒](docs/screenshots/reminder.png) |
+
+重复通知会在解析时直接提示，不会重复导入：
+
+![重复通知提示](docs/screenshots/import-duplicate.png)
 
 ## 模块边界
 
@@ -360,9 +385,9 @@ src/test/java/com/lifeflow/
 
 其他成员：
 
-- 成员 2 已完成基于 Service 接口的 Swing 页面，源码位于 `ui/`。
-- 成员 3 已完成 `parser/` 和 `notification/` 的解析、消息导入与本机 HTTP 通知接口。
-- 成员 4 已完成 `reminder/`、`statistics/`、`export/` 的提醒、统计和导出。
+- 成员 2 已完成基于 Service 接口的 Swing 页面，并在第二轮补充通知导入、负责人进度和 CSV 覆盖确认。
+- 成员 3 已完成 `parser/`、`notification/` 的解析、消息导入和本机 HTTP 通知接口。
+- 成员 4 已完成 `reminder/`、`statistics/`、`backup/`、`export/` 的提醒、统计、备份恢复和导出。
 
 修改数据库字段时，应先更新 `db/schema.sql`、模型、Repository 和测试。
 
