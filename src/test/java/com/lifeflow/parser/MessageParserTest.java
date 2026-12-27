@@ -195,6 +195,18 @@ class MessageParserTest {
     }
 
     @Test
+    void structuredNoticeUsesWorkContentAndIgnoresContactMetadata() {
+        List<TaskDraft> tasks = drafts(
+                "工作地点：教学大楼F309\n"
+                        + "工作内容：清点并分发寒招物资\n"
+                        + "志愿者人数：7人\n"
+                        + "志愿者保障：志愿时\n"
+                        + "报名方式：私信负责人郑淇雯，联系电话13422384201");
+
+        assertEquals(List.of(task("清点并分发寒招物资")), tasks);
+    }
+
+    @Test
     void explicitLabeledDeadlineUsesTheLeadingSubjectAsTheTaskTitle() {
         List<TaskDraft> tasks = drafts(
                 "提醒：2027年度大创项目申报DDL为12月28日14:00，"

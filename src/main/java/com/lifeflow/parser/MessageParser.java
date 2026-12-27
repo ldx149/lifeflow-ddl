@@ -196,6 +196,15 @@ public final class MessageParser {
                     + "|@[^\\s，,。！？!?；;]{1,20}\\s+)?"
                     + "(?:(?:各位)?(?:同学们|同学|大家)(?:好)?"
                     + "[\\s，,、:：！!。]*)?", FLAGS);
+    private static final Pattern STRUCTURED_FIELD = Pattern.compile(
+            "(?m)^\\s*(?<label>[\\u4e00-\\u9fffA-Za-z]{2,10})"
+                    + "\\s*[:：]\\s*(?<value>[^\\r\\n]+?)\\s*$",
+            FLAGS);
+    private static final Set<String> STRUCTURED_TASK_LABELS = Set.of(
+            "工作内容", "工作任务", "任务内容", "活动内容", "主要任务",
+            "工作职责", "服务内容", "实践内容", "志愿工作");
+    private static final Set<String> STRUCTURED_NAME_LABELS = Set.of(
+            "活动名称", "项目名称", "任务名称", "活动主题", "项目主题");
     private static final Pattern ASSIGNMENT_ENDING = Pattern.compile(
             "(?:如上|如下|见群|见附件|请查看|自行查看).*$", FLAGS);
     private static final Pattern ASSIGNMENT_REQUIREMENT = Pattern.compile(
@@ -328,6 +337,10 @@ public final class MessageParser {
         // 单独一行的时间戳可能只是聊天消息的时间元数据，先去掉。
         String text = normalizeAcademicCalendarText(
                 CHAT_TIMESTAMP.matcher(normalizeWidth(message)).replaceAll(""));
+        TaskDraft structured = structuredNoticeDraft(text, day);
+        if (structured != null) {
+            return List.of(structured);
+        }
         List<Phrase> drafts = resolveNoticeParts(noticeParts(text, day));
         List<TaskDraft> tasks = new ArrayList<>(drafts.size());
         for (Phrase draft : drafts) {
@@ -631,6 +644,10 @@ public final class MessageParser {
             return true;
         }
         String title = draft.getTitle().strip();
+        if (title.matches("^(?:联系电话|联系人|联系方式|工作地点|活动地点|"
+                + "报名方式|志愿者人数|志愿者保障).*")) {
+            return true;
+        }
         Matcher action = ACTION.matcher(title);
         if (action.lookingAt()) {
             String remainder = title.substring(action.end()).strip();
@@ -648,6 +665,37 @@ public final class MessageParser {
             }
         }
         return title.matches("(?:注意按时|按时完成|请按时|互相转告|有?通知)");
+    }
+
+    private static TaskDraft structuredNoticeDraft(String text, LocalDate today) {
+        Matcher matcher = STRUCTURED_FIELD.matcher(text);
+        String taskValue = null;
+        String nameValue = null;
+        while (matcher.find()) {
+            String label = normalizeWidth(matcher.group("label")).replaceAll("\\s+", "");
+            String value = matcher.group("value").strip();
+            if (value.isEmpty()) {
+                continue;
+            }
+            if (taskValue == null && STRUCTURED_TASK_LABELS.contains(label)) {
+                taskValue = value;
+            } else if (nameValue == null && STRUCTURED_NAME_LABELS.contains(label)) {
+                nameValue = value;
+            }
+        }
+        String selected = taskValue != null ? taskValue : nameValue;
+        if (selected == null) {
+            return null;
+        }
+        String title = cleanTitle(selected);
+        if (title.isBlank()) {
+            return null;
+        }
+        Deadline deadline = fallbackDeadline(text, today);
+        return new TaskDraft(
+                title.length() <= 120 ? title : title.substring(0, 117) + "...",
+                deadline == null ? null : deadline.dueOn(),
+                deadline == null ? null : deadline.dueTime());
     }
 
     private static TaskDraft fallbackNoticeDraft(String message, LocalDate today) {
