@@ -15,11 +15,12 @@ final class DraftTableModel extends AbstractTableModel {
     static final int COLUMN_TITLE = 0;
     static final int COLUMN_DATE = 1;
     static final int COLUMN_TIME = 2;
-    static final int COLUMN_WARNING = 3;
-    static final int COLUMN_STATUS = 4;
+    static final int COLUMN_DESCRIPTION = 3;
+    static final int COLUMN_WARNING = 4;
+    static final int COLUMN_STATUS = 5;
 
     private static final String[] COLUMNS = {
-            "标题", "截止日期", "时刻", "核对提示", "状态"
+            "标题", "截止日期", "时刻", "补充说明", "核对提示", "状态"
     };
 
     private final List<DraftEntry> entries = new ArrayList<DraftEntry>();
@@ -110,6 +111,7 @@ final class DraftTableModel extends AbstractTableModel {
             case COLUMN_TITLE -> entry.getTitle();
             case COLUMN_DATE -> entry.getDueDate();
             case COLUMN_TIME -> entry.getDueTime();
+            case COLUMN_DESCRIPTION -> entry.getDescription();
             case COLUMN_WARNING -> entry.hasWarning() ? entry.getWarning() : "—";
             case COLUMN_STATUS -> entry.status();
             default -> "";

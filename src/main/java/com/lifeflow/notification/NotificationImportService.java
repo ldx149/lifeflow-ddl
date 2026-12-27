@@ -186,7 +186,7 @@ public final class NotificationImportService {
     private static Task toTask(TaskDraft draft, ImportOptions options) {
         Task task = new Task(
                 draft.getTitle().trim(),
-                "",
+                draft.getDescription(),
                 options.getCourseId(),
                 draft.getDueAt(),
                 options.getPriority(),

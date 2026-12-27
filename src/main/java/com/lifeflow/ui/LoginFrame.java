@@ -1,16 +1,22 @@
 package com.lifeflow.ui;
 
-import com.lifeflow.DataLayer;
+import com.lifeflow.ApplicationRuntime;
+import com.lifeflow.account.AccountSession;
+import com.lifeflow.account.AccountSummary;
+import com.lifeflow.account.LocalAccountService;
 import com.lifeflow.common.ServiceResult;
 import com.lifeflow.model.User;
+import com.lifeflow.model.UserRole;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPasswordField;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
@@ -21,30 +27,42 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridBagLayout;
+import java.awt.GridLayout;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * 登录窗口：校验通过后打开主界面。
  */
 public final class LoginFrame extends JFrame {
-    private final DataLayer layer;
+    private final LocalAccountService accountService;
+    private final int notificationPort;
     private final JTextField usernameField = new JTextField(20);
     private final JPasswordField passwordField = new JPasswordField(20);
     private final JLabel errorLabel = new JLabel(" ");
     private final AppButton loginButton = new AppButton("登录", AppButton.Style.PRIMARY);
+    private final AppButton passwordlessButton =
+            new AppButton("免密登录", AppButton.Style.SECONDARY);
+    private final AppButton registerButton =
+            new AppButton("注册账号", AppButton.Style.GHOST);
 
-    public LoginFrame(DataLayer layer) {
-        this.layer = layer;
+    public LoginFrame(LocalAccountService accountService, int notificationPort) {
+        this.accountService = accountService;
+        this.notificationPort = notificationPort;
         setTitle("LifeFlow DDL - 登录");
         setDefaultCloseOperation(EXIT_ON_CLOSE);
-        setMinimumSize(new Dimension(780, 480));
-        setSize(880, 560);
+        setMinimumSize(new Dimension(780, 540));
+        setSize(880, 620);
         setLocationRelativeTo(null);
         setContentPane(createContent());
         getRootPane().setDefaultButton(loginButton);
         loginButton.addActionListener(event -> login());
+        passwordlessButton.addActionListener(event -> passwordlessLogin());
+        registerButton.addActionListener(event -> registerAccount());
         addDocumentListener(usernameField);
         addDocumentListener(passwordField);
         addWindowListener(new WindowAdapter() {
@@ -108,7 +126,7 @@ public final class LoginFrame extends JFrame {
         JPanel form = new JPanel();
         form.setOpaque(false);
         form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
-        form.setPreferredSize(new Dimension(330, 430));
+        form.setPreferredSize(new Dimension(330, 500));
 
         JLabel welcome = UiTheme.label("欢迎回来", Font.BOLD, 26, UiTheme.TEXT);
         welcome.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -140,7 +158,17 @@ public final class LoginFrame extends JFrame {
         loginButton.setPreferredSize(new Dimension(330, 42));
         loginButton.setMaximumSize(new Dimension(330, 42));
         form.add(loginButton);
-        form.add(Box.createVerticalStrut(20));
+        form.add(Box.createVerticalStrut(10));
+
+        JPanel additionalActions = new JPanel(new GridLayout(1, 2, 8, 0));
+        additionalActions.setOpaque(false);
+        additionalActions.setAlignmentX(Component.LEFT_ALIGNMENT);
+        additionalActions.setPreferredSize(new Dimension(330, 38));
+        additionalActions.setMaximumSize(new Dimension(330, 38));
+        additionalActions.add(passwordlessButton);
+        additionalActions.add(registerButton);
+        form.add(additionalActions);
+        form.add(Box.createVerticalStrut(16));
 
         CardPanel demo = new CardPanel(null, UiTheme.SURFACE_ALT, UiTheme.BORDER, 12);
         demo.setLayout(new BoxLayout(demo, BoxLayout.Y_AXIS));
@@ -149,12 +177,8 @@ public final class LoginFrame extends JFrame {
         demo.setMaximumSize(new Dimension(330, 92));
         JLabel demoTitle = UiTheme.label("演示账号", Font.BOLD, 12, UiTheme.TEXT_MUTED);
         demoTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
-        JLabel admin = UiTheme.label("管理员   demo-admin / Admin123", Font.PLAIN, 12,
-                UiTheme.TEXT);
-        admin.setAlignmentX(Component.LEFT_ALIGNMENT);
-        JLabel member = UiTheme.label("成员      demo-member / Member123", Font.PLAIN, 12,
-                UiTheme.TEXT);
-        member.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JTextArea admin = selectableCredential("管理员   demo-admin / Admin123");
+        JTextArea member = selectableCredential("成员      demo-member / Member123");
         demo.add(demoTitle);
         demo.add(Box.createVerticalStrut(4));
         demo.add(admin);
@@ -164,6 +188,26 @@ public final class LoginFrame extends JFrame {
 
         outer.add(form);
         return outer;
+    }
+
+    private JTextArea selectableCredential(String text) {
+        JTextArea area = new JTextArea(text);
+        area.setEditable(false);
+        area.setEnabled(true);
+        area.setFocusable(true);
+        area.setLineWrap(false);
+        area.setWrapStyleWord(false);
+        area.setOpaque(false);
+        area.setBorder(null);
+        area.setFont(UiTheme.font(Font.PLAIN, 12));
+        area.setForeground(UiTheme.TEXT);
+        area.setSelectionColor(UiTheme.PRIMARY_DARK);
+        area.setSelectedTextColor(Color.WHITE);
+        area.setAlignmentX(Component.LEFT_ALIGNMENT);
+        area.setPreferredSize(new Dimension(290, 22));
+        area.setMaximumSize(new Dimension(290, 22));
+        area.setToolTipText("可左键拖动选择，然后按 Ctrl+C 复制");
+        return area;
     }
 
     private JLabel fieldLabel(String text) {
@@ -214,7 +258,7 @@ public final class LoginFrame extends JFrame {
     private void login() {
         char[] password = passwordField.getPassword();
         try {
-            ServiceResult<User> result = layer.authService().login(
+            ServiceResult<AccountSession> result = accountService.login(
                     usernameField.getText(), new String(password));
             if (!result.isOk()) {
                 errorLabel.setText(result.getMessage());
@@ -222,10 +266,7 @@ public final class LoginFrame extends JFrame {
                 passwordField.requestFocusInWindow();
                 return;
             }
-            User user = result.getValue();
-            MainFrame mainFrame = new MainFrame(layer, user);
-            dispose();
-            mainFrame.setVisible(true);
+            enterMain(result.getValue());
         } catch (RuntimeException exception) {
             errorLabel.setText("登录失败：" + exception.getMessage());
         } finally {
@@ -233,7 +274,96 @@ public final class LoginFrame extends JFrame {
         }
     }
 
-    public static void open(DataLayer layer) {
-        SwingUtilities.invokeLater(() -> new LoginFrame(layer).setVisible(true));
+    private void passwordlessLogin() {
+        try {
+            List<AccountSummary> accounts = new ArrayList<AccountSummary>();
+            for (AccountSummary summary : accountService.listAccounts()) {
+                if (summary.user().isActive()) {
+                    accounts.add(summary);
+                }
+            }
+            if (accounts.isEmpty()) {
+                errorLabel.setText("当前没有可用的本地账号，请先注册");
+                return;
+            }
+
+            String[] choices = new String[accounts.size()];
+            int initialIndex = 0;
+            String typedUsername = usernameField.getText() == null
+                    ? ""
+                    : usernameField.getText().trim();
+            for (int index = 0; index < accounts.size(); index++) {
+                User user = accounts.get(index).user();
+                String role = user.getRole() == UserRole.ADMIN
+                        ? "管理员"
+                        : "成员";
+                choices[index] = user.getDisplayName() + "（" + user.getUsername()
+                        + "） · " + role;
+                if (!typedUsername.isEmpty()
+                        && typedUsername.equalsIgnoreCase(user.getUsername())) {
+                    initialIndex = index;
+                }
+            }
+            String selected = (String) JOptionPane.showInputDialog(
+                    this,
+                    "选择要免密登录的本机账号：",
+                    "本机免密登录",
+                    JOptionPane.QUESTION_MESSAGE,
+                    null,
+                    choices,
+                    choices[initialIndex]);
+            if (selected == null) {
+                return;
+            }
+            int selectedIndex = Arrays.asList(choices).indexOf(selected);
+            if (selectedIndex < 0) {
+                return;
+            }
+            ServiceResult<AccountSession> result = accountService
+                    .loginWithoutPassword(accounts.get(selectedIndex).profileName());
+            if (!result.isOk()) {
+                errorLabel.setText(result.getMessage());
+                return;
+            }
+            enterMain(result.getValue());
+        } catch (RuntimeException exception) {
+            errorLabel.setText("免密登录失败：" + exception.getMessage());
+        }
+    }
+
+    private void registerAccount() {
+        RegistrationDialog.show(this, accountService).ifPresent(this::enterMain);
+    }
+
+    private void enterMain(AccountSession session) {
+        ApplicationRuntime runtime;
+        try {
+            runtime = ApplicationRuntime.start(
+                    session.dataLayer(),
+                    new SwingReminderNotifier(),
+                    notificationPort);
+        } catch (IOException | RuntimeException exception) {
+            errorLabel.setText("账号数据服务启动失败：" + exception.getMessage());
+            return;
+        }
+        Runtime.getRuntime().addShutdownHook(new Thread(
+                runtime::close,
+                "lifeflow-session-" + session.profileName() + "-shutdown"));
+        System.out.println("LifeFlow 账号：" + session.user().getUsername()
+                + "，本机通知接口："
+                + runtime.notificationHttpServer().getEndpoint());
+        MainFrame mainFrame = new MainFrame(
+                session.dataLayer(),
+                session.user(),
+                accountService,
+                runtime,
+                notificationPort);
+        dispose();
+        mainFrame.setVisible(true);
+    }
+
+    public static void open(LocalAccountService accountService, int notificationPort) {
+        SwingUtilities.invokeLater(
+                () -> new LoginFrame(accountService, notificationPort).setVisible(true));
     }
 }

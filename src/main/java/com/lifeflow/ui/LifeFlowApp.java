@@ -1,7 +1,6 @@
 package com.lifeflow.ui;
 
-import com.lifeflow.ApplicationRuntime;
-import com.lifeflow.DataLayer;
+import com.lifeflow.account.LocalAccountService;
 import com.lifeflow.notification.NotificationHttpServer;
 
 import javax.swing.JOptionPane;
@@ -35,18 +34,9 @@ public final class LifeFlowApp {
 
     private static void start() {
         try {
-            DataLayer layer = DataLayer.openDefault();
-            layer.createDemoDataIfEmpty();
-            ApplicationRuntime runtime = ApplicationRuntime.start(
-                    layer,
-                    new SwingReminderNotifier(),
-                    configuredNotificationPort());
-            Runtime.getRuntime().addShutdownHook(new Thread(
-                    runtime::close,
-                    "lifeflow-application-shutdown"));
-            System.out.println("LifeFlow 本机通知接口："
-                    + runtime.notificationHttpServer().getEndpoint());
-            LoginFrame.open(layer);
+            LocalAccountService accountService = LocalAccountService.openDefault();
+            accountService.initializeDefaults();
+            LoginFrame.open(accountService, configuredNotificationPort());
         } catch (Exception exception) {
             JOptionPane.showOptionDialog(null,
                     "应用启动失败：" + exception.getMessage(),

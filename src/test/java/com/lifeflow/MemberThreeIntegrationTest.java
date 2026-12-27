@@ -263,6 +263,36 @@ class MemberThreeIntegrationTest {
         assertEquals("http", imported.getValue().getIncomingMessage().getSource());
     }
 
+    @Test
+    void registrationNoticeImportsOneDeadlineAndKeepsRegistrationLink() {
+        DataLayer layer = DataLayer.open(tempDirectory.resolve("registration-notice.db"));
+        String notice = """
+                2027年寒假“科技返家乡”社会实践活动招募啦！
+                你将获得：
+                - 发挥专业特长
+                - 志愿服务时长
+                报名截止时间：2027年1月1日 23:59
+                报名链接：https://v.wjx.cn/vm/evyZFtf.aspx
+                """;
+
+        List<TaskDraft> drafts = layer.notificationImportService().preview(notice);
+        assertEquals(1, drafts.size());
+        TaskDraft draft = drafts.get(0);
+        assertEquals("报名“科技返家乡”社会实践活动", draft.getTitle());
+        assertEquals(LocalDate.of(2027, 1, 1), draft.getDueOn());
+        assertEquals(LocalTime.of(23, 59), draft.getDueTime());
+        assertEquals("报名链接：https://v.wjx.cn/vm/evyZFtf.aspx",
+                draft.getDescription());
+
+        ServiceResult<ImportResult> imported = layer.notificationImportService()
+                .importDrafts(notice, drafts, ImportOptions.defaults());
+        assertTrue(imported.isOk(), imported.getMessage());
+        Task task = imported.getValue().getCreatedTasks().get(0);
+        assertEquals("报名“科技返家乡”社会实践活动", task.getTitle());
+        assertEquals("报名链接：https://v.wjx.cn/vm/evyZFtf.aspx",
+                task.getDescription());
+    }
+
     private static Task findTask(DataLayer layer, String title) {
         return layer.taskService().listTasks().stream()
                 .filter(task -> title.equals(task.getTitle()))

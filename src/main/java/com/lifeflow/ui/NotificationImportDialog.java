@@ -72,6 +72,11 @@ public final class NotificationImportDialog extends JDialog {
             if (column == DraftTableModel.COLUMN_WARNING && entry.hasWarning()) {
                 return entry.getWarning();
             }
+            if (column == DraftTableModel.COLUMN_DESCRIPTION
+                    && entry.getDescription() != null
+                    && !entry.getDescription().isBlank()) {
+                return entry.getDescription();
+            }
             if (column == DraftTableModel.COLUMN_STATUS) {
                 return entry.status();
             }
@@ -345,7 +350,7 @@ public final class NotificationImportDialog extends JDialog {
         draftTable.getColumnModel().getColumn(DraftTableModel.COLUMN_STATUS)
                 .setCellRenderer(new DraftCellRenderer(true));
 
-        int[] widths = {280, 100, 62, 350, 84};
+        int[] widths = {250, 90, 58, 220, 200, 76};
         for (int column = 0; column < widths.length; column++) {
             draftTable.getColumnModel().getColumn(column).setPreferredWidth(widths[column]);
         }
