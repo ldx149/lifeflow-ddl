@@ -145,49 +145,7 @@ public final class UiSupport {
                 tied = true;
             }
         }
-        if (best != null || tied) {
-            return tied ? null : best;
-        }
-        return inferCourseKind(haystack, courses);
-    }
-
-    private static Course inferCourseKind(String haystack, List<Course> courses) {
-        boolean practical = haystack.contains("实训")
-                || haystack.contains("实验")
-                || haystack.contains("实践");
-        if (practical) {
-            Course matched = null;
-            for (Course course : courses) {
-                if (course == null || course.getName() == null) {
-                    continue;
-                }
-                String name = normalizeCourseText(course.getName());
-                if (name.contains("实训") || name.contains("实验") || name.contains("实践")) {
-                    if (matched != null) {
-                        return null;
-                    }
-                    matched = course;
-                }
-            }
-            return matched;
-        }
-        if (haystack.contains("理论课") || haystack.contains("理论")) {
-            Course matched = null;
-            for (Course course : courses) {
-                if (course == null || course.getName() == null) {
-                    continue;
-                }
-                String name = normalizeCourseText(course.getName());
-                if (!name.contains("实训") && !name.contains("实验") && !name.contains("实践")) {
-                    if (matched != null) {
-                        return null;
-                    }
-                    matched = course;
-                }
-            }
-            return matched;
-        }
-        return null;
+        return tied ? null : best;
     }
 
     private static int courseMatchScore(String haystack, String candidate) {

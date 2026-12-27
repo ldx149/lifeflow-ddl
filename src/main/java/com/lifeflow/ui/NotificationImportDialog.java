@@ -166,7 +166,7 @@ public final class NotificationImportDialog extends JDialog {
     }
 
     private void loadOptions() {
-        courseCombo.addItem(new UiChoice<Long>(null, "自动识别（识别不到则不关联）"));
+        courseCombo.addItem(new UiChoice<Long>(null, "自动匹配（仅明确提及课程时关联）"));
         for (Course course : layer.courseService().listCourses(false)) {
             courseCombo.addItem(new UiChoice<Long>(
                     course.getId(), course.getCode() + " · " + course.getName()));

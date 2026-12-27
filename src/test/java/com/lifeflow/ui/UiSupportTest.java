@@ -81,12 +81,10 @@ class UiSupportTest {
                 UiSupport.inferCourse("JAVA-01 第六次作业：查找与排序", courses));
         assertSame(javaCourse,
                 UiSupport.inferCourse("Java 课程作业请按时提交", courses));
-        assertSame(javaCourse,
-                UiSupport.inferCourse("理论课第六次作业：查找与排序", courses));
         assertSame(practice,
                 UiSupport.inferCourse("软件工程实训本周任务安排", courses));
-        assertSame(practice,
-                UiSupport.inferCourse("本次实训课任务安排", courses));
+        assertNull(UiSupport.inferCourse("理论课第六次作业：查找与排序", courses));
+        assertNull(UiSupport.inferCourse("本次实训课任务安排", courses));
         assertNull(UiSupport.inferCourse("周末交流音乐会通知", courses));
     }
 
