@@ -12,13 +12,13 @@ import java.util.concurrent.TimeUnit;
  * 在后台线程检查到期提醒，并把认领结果交给通知接口。
  *
  * <p>提醒认领和 SQLite 查询在后台调度线程执行，不占用 Swing 事件线程。调用方负责在
- * 程序启动后调用 {@link #start()}，在退出或退出登录时调用 {@link #close()}。</p>
+ * 程序启动后调用 {@link #start()}，在程序退出时调用 {@link #close()}。</p>
  *
  * <pre>{@code
  * ReminderScheduler scheduler = new ReminderScheduler(
  *         layer.reminderService(), new SwingReminderNotifier());
  * scheduler.start();
- * // 程序退出或退出登录时
+ * // 程序退出时
  * scheduler.close();
  * }</pre>
  */

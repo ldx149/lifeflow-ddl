@@ -48,7 +48,7 @@ LifeFlow DDL 是一个面向课程小组的 Java 截止日期与协作任务管�
 - 本机 HTTP 通知接口：只监听 `127.0.0.1` 的 `POST /api/notifications`，接收 UTF-8 通知文本，复用消息导入、去重并记录 `http` 来源，返回 JSON 结果和明确的状态码。
 - 成员 4 的提醒、统计与导出：
   - 提醒创建、查询、取消和到期认领；已完成任务的到期提醒自动取消。
-  - 主界面“提醒”入口，以及 30 秒轮询并在到期时弹出通知。
+  - 主界面“提醒”入口；后台调度线程每 30 秒检查，并在到期时切换到 Swing 事件线程弹窗。
   - 统计概览：全部/待完成/已完成/已逾期/今日到期/7天内到期/完成率/未设置截止，并可按状态、优先级、课程和负责人查看明细。
   - 主界面“统计”和“导出”入口；任务列表和统计快照可导出为带 BOM 的 UTF-8 CSV。
 - 成员 2 第二轮界面完善：
@@ -77,7 +77,7 @@ Linux 或 macOS：
 预期结果：
 
 ```text
-Tests run: 133, Failures: 0, Errors: 0, Skipped: 0
+Tests run: 134, Failures: 0, Errors: 0, Skipped: 0
 BUILD SUCCESS
 ```
 
@@ -176,21 +176,19 @@ ServiceResult<ImportResult> imported =
 
 成员 3 新增 `com.lifeflow.notification.NotificationHttpServer`。它使用 JDK 自带的 `HttpServer`，只绑定 IPv4 回环地址 `127.0.0.1`，不部署外部服务器，也不引入 Spring Boot、Tomcat 或额外的 JSON 依赖。接口把收到的 UTF-8 通知原文交给 `NotificationImportService`，并以 `MessageSource.HTTP` 导入：来源消息的 `source` 和新建任务的 `source_type` 都是 `http`，课程和负责人留空，优先级使用默认的 `medium`。
 
-接口由调用方显式启动。本分支只提供组件，不在 `LifeFlowApp` 中自动启动；程序启动、退出登录和退出时的接线由成员 1 负责：
+`LifeFlowApp` 会随程序启动本机通知接口，并在整个程序退出时关闭。登录和退出登录只切换窗口，不会中断接口，因此停留在登录界面时仍能接收本机通知：
 
 ```java
-NotificationHttpServer server = new NotificationHttpServer(
-        layer.notificationImportService(), NotificationHttpServer.DEFAULT_PORT);
-server.start();
-try {
-    System.out.println("通知接口：" + server.getEndpoint());
-    // 程序运行期间接受本机 HTTP 通知
-} finally {
-    server.stop();
-}
+ApplicationRuntime runtime = ApplicationRuntime.start(
+        layer,
+        new SwingReminderNotifier());
+System.out.println(runtime.notificationHttpServer().getEndpoint());
+// 程序退出时
+runtime.close();
 ```
 
-- 默认端口是 `NotificationHttpServer.DEFAULT_PORT`（8765）；端口被占用或无法绑定时，`start()` 抛出 `IOException`。
+- 默认端口是 `NotificationHttpServer.DEFAULT_PORT`（8765）；可在 IDE 的运行参数中通过 `-Dlifeflow.http.port=端口号` 修改。
+- 端口被占用或无法绑定时，`LifeFlowApp` 会显示启动失败信息，避免程序看似运行但接口不可用。
 - `start()`、`stop()`、`close()` 线程安全且可以重复调用；`stop()` 后原监听端口立即关闭，之后可以再次 `start()`。
 - `stop()` 会终止单个后台工作线程；接口关闭后再连接原端口会失败。请求由该工作线程串行导入，避免并发写 SQLite 的锁冲突。
 - 传入端口 `0` 可让系统分配空闲端口，适合测试；启动后通过 `getPort()`、`getEndpoint()` 或 `getAddress()` 获取实际地址。
@@ -269,9 +267,9 @@ Invoke-RestMethod -Uri "http://127.0.0.1:8765/api/notifications" `
 
 接口只绑定 `127.0.0.1`，不监听 `0.0.0.0` 或局域网地址，其他电脑不能访问。对应的 `HttpClient` 端到端测试位于 `src/test/java/com/lifeflow/notification/NotificationHttpServerTest.java`，覆盖正常导入、重复请求、部分重复、非法输入、错误方法、仅回环监听、重复启停、停止后拒绝连接和并发重复请求。
 
-## 成员 4 模块：提醒、统计与导出
+## 成员 4 模块：提醒、统计、备份与导出
 
-`DataLayer` 已经装配了提醒、统计和导出服务：
+`DataLayer` 已经装配了提醒、统计、备份恢复和导出服务：
 
 ```java
 ReminderService reminders = layer.reminderService();
@@ -286,17 +284,21 @@ layer.exportService().exportTasks(
         Path.of("lifeflow-tasks.csv"), layer.taskService().listTasks());
 layer.exportService().exportStatistics(
         Path.of("lifeflow-statistics.csv"), statistics);
+
+layer.backupService().backup(Path.of("lifeflow-backup.db"));
+layer.backupService().restore(Path.of("lifeflow-backup.db"), true);
 ```
 
 主界面上的三个入口：
 
-- 选中任务后点击“提醒”，可以查看、新增或取消该任务的提醒。主窗口打开 3 秒后以及之后每 30 秒检查一次到期提醒；只对未完成任务的到期提醒弹窗，已完成任务的到期提醒会被自动取消。
+- 选中任务后点击“提醒”，可以查看、新增或取消该任务的提醒。程序启动约 3 秒后进行第一次后台检查，之后每 30 秒检查一次；只对未完成任务的到期提醒弹窗，已完成任务的到期提醒会被自动取消。
 - 点击“统计”打开统计概览，展示全部、待完成、已完成、已逾期、今日到期、7 天内到期、完成率和未设置截止时间，并列出按状态、优先级、课程、负责人的明细。
 - 点击“导出”把主界面当前筛选结果导出为任务 CSV；“统计”窗口中的“导出统计 CSV”导出当前统计快照。
 
 提醒与导出约束：
 
 - 提醒只能设置在待完成任务上，同一任务同一时间不能重复设置。
+- 数据库备份与恢复目前提供 `BackupService` 接口。恢复会替换当前数据库，调用 `restore(..., true)` 前必须由用户明确确认；恢复期间应关闭其他会写数据库的程序组件。
 - 导出任务 CSV 包含任务 ID、标题、描述、课程、负责人、截止时间、优先级、状态、来源、创建时间和完成时间。
 - CSV 使用 UTF-8 编码并带 BOM，字段内的逗号、引号和换行会按 CSV 规则转义。
 - 导出仅写入用户选择的文件，不会修改数据库。
@@ -339,6 +341,8 @@ db/
   schema.sql
 docs/screenshots/  界面预览截图
 src/main/java/com/lifeflow/
+  ApplicationRuntime.java 提醒调度与本机 HTTP 接口的程序生命周期
+  backup/       SQLite 数据库备份与恢复
   common/       业务异常和泛型结果
   model/        实体与枚举
   database/     SQLite 连接、初始化和事务
@@ -352,6 +356,8 @@ src/main/java/com/lifeflow/
   ui/           Swing 界面、登录、任务表单、课程管理、通知导入、提醒与统计
   DataLayer.java 模块装配入口
 src/test/java/com/lifeflow/
+  ApplicationRuntimeTest.java
+  backup/BackupServiceTest.java
   MemberOneIntegrationTest.java
   MemberFourIntegrationTest.java
   ui/DraftEntryTest.java

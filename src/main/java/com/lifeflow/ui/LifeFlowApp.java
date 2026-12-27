@@ -1,6 +1,8 @@
 package com.lifeflow.ui;
 
+import com.lifeflow.ApplicationRuntime;
 import com.lifeflow.DataLayer;
+import com.lifeflow.notification.NotificationHttpServer;
 
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
@@ -35,12 +37,34 @@ public final class LifeFlowApp {
         try {
             DataLayer layer = DataLayer.openDefault();
             layer.createDemoDataIfEmpty();
+            ApplicationRuntime runtime = ApplicationRuntime.start(
+                    layer,
+                    new SwingReminderNotifier(),
+                    configuredNotificationPort());
+            Runtime.getRuntime().addShutdownHook(new Thread(
+                    runtime::close,
+                    "lifeflow-application-shutdown"));
+            System.out.println("LifeFlow 本机通知接口："
+                    + runtime.notificationHttpServer().getEndpoint());
             LoginFrame.open(layer);
-        } catch (RuntimeException exception) {
+        } catch (Exception exception) {
             JOptionPane.showOptionDialog(null,
                     "应用启动失败：" + exception.getMessage(),
                     "LifeFlow DDL", JOptionPane.DEFAULT_OPTION, JOptionPane.ERROR_MESSAGE,
                     null, new Object[] {"确定"}, "确定");
+        }
+    }
+
+    private static int configuredNotificationPort() {
+        String configured = System.getProperty("lifeflow.http.port");
+        if (configured == null || configured.isBlank()) {
+            return NotificationHttpServer.DEFAULT_PORT;
+        }
+        try {
+            return Integer.parseInt(configured.trim());
+        } catch (NumberFormatException exception) {
+            throw new IllegalArgumentException(
+                    "系统属性 lifeflow.http.port 必须是有效的端口号", exception);
         }
     }
 }

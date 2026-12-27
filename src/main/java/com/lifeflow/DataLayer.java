@@ -2,6 +2,7 @@ package com.lifeflow;
 
 import com.lifeflow.common.BusinessException;
 import com.lifeflow.common.ServiceResult;
+import com.lifeflow.backup.BackupService;
 import com.lifeflow.dao.CourseRepository;
 import com.lifeflow.dao.IncomingMessageRepository;
 import com.lifeflow.dao.JdbcCourseRepository;
@@ -21,7 +22,10 @@ import com.lifeflow.model.TaskPriority;
 import com.lifeflow.model.User;
 import com.lifeflow.model.UserRole;
 import com.lifeflow.notification.NotificationImportService;
+import com.lifeflow.notification.NotificationHttpServer;
 import com.lifeflow.parser.MessageParser;
+import com.lifeflow.reminder.ReminderNotifier;
+import com.lifeflow.reminder.ReminderScheduler;
 import com.lifeflow.reminder.ReminderService;
 import com.lifeflow.service.AuthService;
 import com.lifeflow.service.CourseService;
@@ -49,6 +53,7 @@ public final class DataLayer {
     private final ReminderService reminderService;
     private final StatisticsService statisticsService;
     private final ExportService exportService;
+    private final BackupService backupService;
 
     private DataLayer(Path databasePath) {
         database = new Database(databasePath);
@@ -72,6 +77,7 @@ public final class DataLayer {
         reminderService = new ReminderService(database, reminderRepository, taskRepository);
         statisticsService = new StatisticsService(database, taskRepository);
         exportService = new ExportService(courseService, authService, statisticsService);
+        backupService = new BackupService(database);
     }
 
     public static DataLayer open(Path databasePath) {
@@ -141,6 +147,22 @@ public final class DataLayer {
 
     public ExportService exportService() {
         return exportService;
+    }
+
+    public BackupService backupService() {
+        return backupService;
+    }
+
+    public ReminderScheduler createReminderScheduler(ReminderNotifier notifier) {
+        return new ReminderScheduler(reminderService, notifier);
+    }
+
+    public NotificationHttpServer createNotificationHttpServer(int port) {
+        return new NotificationHttpServer(notificationImportService, port);
+    }
+
+    public NotificationHttpServer createNotificationHttpServer() {
+        return createNotificationHttpServer(NotificationHttpServer.DEFAULT_PORT);
     }
 
     public void createDemoDataIfEmpty() {
