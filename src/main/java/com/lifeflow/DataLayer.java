@@ -78,6 +78,7 @@ public final class DataLayer {
         statisticsService = new StatisticsService(database, taskRepository);
         exportService = new ExportService(courseService, authService, statisticsService);
         backupService = new BackupService(database);
+        backfillNotificationDescriptions();
     }
 
     public static DataLayer open(Path databasePath) {
@@ -210,6 +211,64 @@ public final class DataLayer {
         database.inTransaction(connection -> reminderRepository.insert(
                 connection,
                 new Reminder(report.getId(), report.getDueAt().minusHours(1))));
+    }
+
+    private void backfillNotificationDescriptions() {
+        database.inTransaction(connection -> {
+            record MissingDescription(long id, String sourceType, String createdAt) {
+            }
+            var tasks = new java.util.ArrayList<MissingDescription>();
+            try (var statement = connection.createStatement();
+                 var resultSet = statement.executeQuery("""
+                         SELECT id, source_type, created_at
+                         FROM tasks
+                         WHERE COALESCE(description, '') = ''
+                           AND source_type IN ('text_import', 'message', 'http')
+                         """)) {
+                while (resultSet.next()) {
+                    tasks.add(new MissingDescription(
+                            resultSet.getLong("id"),
+                            resultSet.getString("source_type"),
+                            resultSet.getString("created_at")));
+                }
+            }
+
+            String findMessage = """
+                    SELECT raw_text
+                    FROM incoming_messages
+                    WHERE ABS((julianday(?) - julianday(created_at)) * 86400.0) <= 10.0
+                      AND (
+                            (? = 'http' AND source = 'http')
+                            OR (
+                                ? IN ('text_import', 'message')
+                                AND source IN ('text_import', 'message')
+                            )
+                      )
+                    ORDER BY ABS(julianday(?) - julianday(created_at)), id
+                    LIMIT 1
+                    """;
+            String updateTask =
+                    "UPDATE tasks SET description = ? "
+                            + "WHERE id = ? AND COALESCE(description, '') = ''";
+            try (var find = connection.prepareStatement(findMessage);
+                 var update = connection.prepareStatement(updateTask)) {
+                for (MissingDescription task : tasks) {
+                    find.setString(1, task.createdAt());
+                    find.setString(2, task.sourceType());
+                    find.setString(3, task.sourceType());
+                    find.setString(4, task.createdAt());
+                    try (var resultSet = find.executeQuery()) {
+                        if (!resultSet.next()) {
+                            continue;
+                        }
+                        update.setString(1, resultSet.getString("raw_text"));
+                        update.setLong(2, task.id());
+                        update.executeUpdate();
+                    }
+                }
+            }
+            return null;
+        });
     }
 
     private static <T> T requireSuccess(ServiceResult<T> result, String message) {

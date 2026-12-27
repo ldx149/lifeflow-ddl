@@ -52,6 +52,10 @@ class UiSupportTest {
 
     @Test
     void formatsReminderStatusesPercentagesAndCsvExtensions() {
+        assertEquals(4, UiSupport.descriptionRows(null));
+        assertEquals(5, UiSupport.descriptionRows("第一行\n第二行\n第三行\n第四行\n第五行"));
+        assertEquals(12, UiSupport.descriptionRows("很长的通知\n".repeat(15)));
+
         assertEquals("待发送", UiSupport.reminderStatusLabel("pending"));
         assertEquals("已发送", UiSupport.reminderStatusLabel("sent"));
         assertEquals("已取消", UiSupport.reminderStatusLabel("cancelled"));
@@ -230,6 +234,12 @@ class UiSupportTest {
         assertEquals("已完成", model.getValueAt(0, 0));
         assertEquals("—", model.getValueAt(0, 2));
         assertEquals("未分配", model.getValueAt(0, 4));
+    }
+
+    @Test
+    void mainTaskTableColumnWidthsMatchTheModelColumnCount() {
+        assertEquals(new TaskTableModel().getColumnCount(),
+                MainFrame.TASK_TABLE_COLUMN_WIDTHS.length);
     }
 
     private static Task task(long id, String title, String description, Long courseId,

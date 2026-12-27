@@ -57,6 +57,8 @@ import java.util.Objects;
  * 主窗口：任务列表、筛选、统计概览、提醒、导出以及任务操作。
  */
 public final class MainFrame extends JFrame {
+    static final int[] TASK_TABLE_COLUMN_WIDTHS = {78, 380, 180, 90, 130, 88};
+
     private final DataLayer layer;
     private final User currentUser;
     private final LocalAccountService accountService;
@@ -374,9 +376,9 @@ public final class MainFrame extends JFrame {
             table.getColumnModel().getColumn(column)
                     .setCellRenderer(new TaskCellRenderer(tableModel, table, column));
         }
-        int[] widths = {78, 300, 170, 132, 72, 110, 88};
-        for (int column = 0; column < widths.length; column++) {
-            table.getColumnModel().getColumn(column).setPreferredWidth(widths[column]);
+        for (int column = 0; column < TASK_TABLE_COLUMN_WIDTHS.length; column++) {
+            table.getColumnModel().getColumn(column)
+                    .setPreferredWidth(TASK_TABLE_COLUMN_WIDTHS[column]);
         }
 
         table.getSelectionModel().addListSelectionListener(event -> {
@@ -837,11 +839,11 @@ public final class MainFrame extends JFrame {
                 color = task.getStatus() == TaskStatus.COMPLETED
                         ? UiTheme.SUCCESS
                         : UiTheme.WARNING;
-            } else if (column == 3) {
+            } else if (column == 2) {
                 color = UiSupport.isOverdue(task, LocalDateTime.now())
                         ? UiTheme.DANGER
                         : UiTheme.TEXT;
-            } else if (column == 4) {
+            } else if (column == 3) {
                 TaskPriority priority = task.getPriority();
                 color = priority == TaskPriority.HIGH
                         ? UiTheme.DANGER

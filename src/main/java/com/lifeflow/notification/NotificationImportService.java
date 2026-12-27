@@ -14,9 +14,12 @@ import com.lifeflow.parser.MessageParser;
 import com.lifeflow.parser.TaskDraft;
 
 import java.sql.Connection;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * 通知文本导入服务：解析通知、保存来源消息并批量创建任务。
@@ -73,7 +76,7 @@ public final class NotificationImportService {
             if (normalized.isEmpty()) {
                 throw new ValidationException("通知内容不能为空");
             }
-            List<TaskDraft> drafts = parser.parseMessage(normalized);
+            List<TaskDraft> drafts = parseWithOriginalDescription(normalized);
             if (drafts.isEmpty()) {
                 throw new ValidationException("未识别到可导入的任务");
             }
@@ -101,7 +104,74 @@ public final class NotificationImportService {
         if (normalized.isEmpty()) {
             return List.of();
         }
-        return parser.parseMessage(normalized);
+        return parseWithOriginalDescription(normalized);
+    }
+
+    private List<TaskDraft> parseWithOriginalDescription(String normalized) {
+        List<TaskDraft> drafts = parser.parseMessage(normalized);
+        attachOriginalDescription(drafts, normalized, true);
+        return collapseToSingleDraft(drafts);
+    }
+
+    private static void attachOriginalDescription(List<TaskDraft> drafts,
+            String originalText, boolean overwriteExisting) {
+        for (TaskDraft draft : drafts) {
+            if (draft == null) {
+                continue;
+            }
+            if (overwriteExisting || draft.getDescription() == null
+                    || draft.getDescription().isBlank()) {
+                draft.setDescription(originalText);
+            }
+        }
+    }
+
+    private static List<TaskDraft> collapseToSingleDraft(List<TaskDraft> drafts) {
+        List<TaskDraft> valid = drafts == null ? List.of() : drafts.stream()
+                .filter(draft -> draft != null)
+                .toList();
+        if (valid.isEmpty()) {
+            return List.of();
+        }
+        if (valid.size() == 1) {
+            return List.of(valid.get(0));
+        }
+
+        Set<String> titles = new LinkedHashSet<String>();
+        Set<String> warnings = new LinkedHashSet<String>();
+        TaskDraft earliest = null;
+        for (TaskDraft draft : valid) {
+            if (draft.getTitle() != null && !draft.getTitle().isBlank()) {
+                titles.add(draft.getTitle().strip());
+            }
+            if (draft.getWarning() != null && !draft.getWarning().isBlank()) {
+                warnings.add(draft.getWarning().strip());
+            }
+            LocalDateTime dueAt = draft.getDueAt();
+            if (dueAt != null) {
+                if (earliest == null || dueAt.isBefore(earliest.getDueAt())) {
+                    earliest = draft;
+                }
+            }
+        }
+        String title = String.join("；", titles);
+        if (title.isBlank()) {
+            title = "通知事项";
+        }
+        if (title.length() > 120) {
+            title = title.substring(0, 117) + "...";
+        }
+        TaskDraft combined = new TaskDraft(
+                title,
+                earliest == null ? null : earliest.getDueOn(),
+                earliest == null ? null : earliest.getDueTime(),
+                String.join("；", warnings));
+        combined.setDescription(valid.stream()
+                .map(TaskDraft::getDescription)
+                .filter(description -> description != null && !description.isBlank())
+                .findFirst()
+                .orElse(""));
+        return List.of(combined);
     }
 
     private ServiceResult<ImportResult> createResult(String rawText, List<TaskDraft> drafts,
@@ -114,7 +184,9 @@ public final class NotificationImportService {
         if (drafts == null || drafts.isEmpty()) {
             throw new ValidationException("没有可导入的任务草稿");
         }
-        validateDrafts(drafts);
+        attachOriginalDescription(drafts, normalized, false);
+        List<TaskDraft> effectiveDrafts = collapseToSingleDraft(drafts);
+        validateDrafts(effectiveDrafts);
 
         String contentHash = MessageHash.contentHash(normalized);
         ImportOutcome outcome = database.inTransaction(connection -> {
@@ -123,7 +195,7 @@ public final class NotificationImportService {
             validateReferences(connection, effectiveOptions);
             List<Task> createdTasks = new ArrayList<Task>();
             List<String> warnings = new ArrayList<String>();
-            for (TaskDraft draft : drafts) {
+            for (TaskDraft draft : effectiveDrafts) {
                 Task task = toTask(draft, effectiveOptions);
                 if (taskRepository.existsDuplicate(connection, task.getTitle(),
                         task.getCourseId(),

@@ -2,6 +2,7 @@ package com.lifeflow;
 
 import com.lifeflow.common.ServiceResult;
 import com.lifeflow.model.Course;
+import com.lifeflow.model.IncomingMessage;
 import com.lifeflow.model.MessageSource;
 import com.lifeflow.model.Task;
 import com.lifeflow.model.TaskPriority;
@@ -43,7 +44,7 @@ class MemberThreeIntegrationTest {
     Path tempDirectory;
 
     @Test
-    void messageImportParsesAndSavesTasksAndMessage() {
+    void messageImportCollapsesMultipleCandidatesIntoOneTaskAndMessage() {
         DataLayer layer = DataLayer.open(tempDirectory.resolve("import.db"));
         User user = success(layer.authService().createUser(
                 "member03", "secret123", "三号成员", UserRole.MEMBER));
@@ -58,15 +59,17 @@ class MemberThreeIntegrationTest {
         assertNotNull(layer.messageParser());
 
         List<TaskDraft> preview = service.preview(MULTI_TASK_NOTICE);
-        assertEquals(List.of("提交实验报告", "上传附件", "打印回执"),
-                preview.stream().map(TaskDraft::getTitle).toList());
+        assertEquals(1, preview.size());
+        assertEquals("提交实验报告；上传附件；打印回执", preview.get(0).getTitle());
         assertTrue(preview.stream().noneMatch(TaskDraft::needsReview));
+        assertTrue(preview.stream().allMatch(draft ->
+                MULTI_TASK_NOTICE.equals(draft.getDescription())));
 
         ServiceResult<ImportResult> imported = service.importMessage(MULTI_TASK_NOTICE, options);
         assertTrue(imported.isOk(), imported.getMessage());
         ImportResult result = imported.getValue();
 
-        assertEquals(3, result.getCreatedTasks().size());
+        assertEquals(1, result.getCreatedTasks().size());
         assertTrue(result.getWarnings().isEmpty());
         assertEquals(MessageSource.TEXT_IMPORT.value(), result.getIncomingMessage().getSource());
         assertEquals(MessageHash.contentHash(MULTI_TASK_NOTICE),
@@ -74,17 +77,14 @@ class MemberThreeIntegrationTest {
         assertEquals(MULTI_TASK_NOTICE, result.getIncomingMessage().getRawText());
         assertNotNull(result.getIncomingMessage().getId());
 
-        Task report = findTask(layer, "提交实验报告");
+        Task report = findTask(layer, "提交实验报告；上传附件；打印回执");
         assertEquals(LocalDateTime.of(2026, 12, 30, 17, 0), report.getDueAt());
+        assertEquals(MULTI_TASK_NOTICE, report.getDescription());
         assertEquals(course.getId(), report.getCourseId());
         assertEquals(user.getId(), report.getAssigneeId());
         assertEquals(TaskPriority.HIGH, report.getPriority());
         assertEquals(TaskStatus.PENDING, report.getStatus());
         assertEquals("text_import", report.getSourceType());
-
-        Task upload = findTask(layer, "上传附件");
-        assertEquals(LocalDateTime.of(2026, 12, 31, 23, 59), upload.getDueAt());
-        assertNull(findTask(layer, "打印回执").getDueAt());
     }
 
     @Test
@@ -126,32 +126,39 @@ class MemberThreeIntegrationTest {
     }
 
     @Test
-    void duplicateTaskIsSkippedButOtherTasksAreImported() {
-        DataLayer layer = DataLayer.open(tempDirectory.resolve("duplicate-task.db"));
-        User user = success(layer.authService().createUser(
-                "member03", "secret123", "三号成员", UserRole.MEMBER));
-        Course course = success(
-                layer.courseService().createCourse("Java 程序设计", "M3-03"));
-        success(layer.taskService().createTask(new Task(
-                "提交实验报告",
-                "",
-                course.getId(),
-                LocalDateTime.of(2026, 12, 30, 17, 0),
-                TaskPriority.MEDIUM,
-                user.getId())));
-        NotificationImportService service = layer.notificationImportService();
-        ImportOptions options = ImportOptions.defaults()
-                .withCourseId(course.getId())
-                .withAssigneeId(user.getId())
-                .withPriority(TaskPriority.HIGH);
+    void openingAnExistingProfileBackfillsLegacyNotificationDescriptions() {
+        Path databasePath = tempDirectory.resolve("legacy-description.db");
+        DataLayer initial = DataLayer.open(databasePath);
+        LocalDateTime createdAt = LocalDateTime.of(2026, 12, 27, 18, 30, 0);
+        String rawText = "旧版通知：请提交实验报告，并上传附件。";
 
-        ServiceResult<ImportResult> imported = service.importMessage(MULTI_TASK_NOTICE, options);
+        Task first = new Task(
+                "提交实验报告", "", null, LocalDateTime.of(2026, 12, 30, 17, 0),
+                TaskPriority.MEDIUM, null);
+        first.setSourceType("text_import");
+        first.setCreatedAt(createdAt);
+        first.setUpdatedAt(createdAt);
+        Task second = new Task(
+                "上传附件", "", null, null, TaskPriority.MEDIUM, null);
+        second.setSourceType("text_import");
+        second.setCreatedAt(createdAt.plusSeconds(1));
+        second.setUpdatedAt(createdAt.plusSeconds(1));
+        IncomingMessage message = new IncomingMessage(
+                "text_import", rawText, MessageHash.contentHash(rawText));
+        message.setCreatedAt(createdAt.plusSeconds(2));
 
-        assertTrue(imported.isOk(), imported.getMessage());
-        assertEquals(2, imported.getValue().getCreatedTasks().size());
-        assertEquals(1, imported.getValue().getWarnings().size());
-        assertTrue(imported.getValue().getWarnings().get(0).contains("提交实验报告"));
-        assertEquals(3, layer.taskService().listTasks().size());
+        initial.database().inTransaction(connection -> {
+            initial.tasks().insert(connection, first);
+            initial.tasks().insert(connection, second);
+            initial.messages().insert(connection, message);
+            return null;
+        });
+
+        DataLayer reopened = DataLayer.open(databasePath);
+        assertEquals(rawText,
+                reopened.taskService().findById(first.getId()).orElseThrow().getDescription());
+        assertEquals(rawText,
+                reopened.taskService().findById(second.getId()).orElseThrow().getDescription());
     }
 
     @Test
@@ -204,12 +211,15 @@ class MemberThreeIntegrationTest {
         draft.setDueOn(LocalDate.of(2026, 12, 31));
         draft.setDueTime(LocalTime.of(17, 0));
         draft.setWarning("");
+        draft.setDescription("预览时手动修改的说明");
 
         ServiceResult<ImportResult> fixed = service.importDrafts(text, List.of(draft), options);
         assertTrue(fixed.isOk(), fixed.getMessage());
         assertEquals(1, fixed.getValue().getCreatedTasks().size());
         assertEquals(LocalDateTime.of(2026, 12, 31, 17, 0),
                 fixed.getValue().getCreatedTasks().get(0).getDueAt());
+        assertEquals("预览时手动修改的说明",
+                fixed.getValue().getCreatedTasks().get(0).getDescription());
     }
 
     @Test
@@ -281,16 +291,14 @@ class MemberThreeIntegrationTest {
         assertEquals("报名“科技返家乡”社会实践活动", draft.getTitle());
         assertEquals(LocalDate.of(2027, 1, 1), draft.getDueOn());
         assertEquals(LocalTime.of(23, 59), draft.getDueTime());
-        assertEquals("报名链接：https://v.wjx.cn/vm/evyZFtf.aspx",
-                draft.getDescription());
+        assertEquals(MessageHash.normalize(notice), draft.getDescription());
 
         ServiceResult<ImportResult> imported = layer.notificationImportService()
                 .importDrafts(notice, drafts, ImportOptions.defaults());
         assertTrue(imported.isOk(), imported.getMessage());
         Task task = imported.getValue().getCreatedTasks().get(0);
         assertEquals("报名“科技返家乡”社会实践活动", task.getTitle());
-        assertEquals("报名链接：https://v.wjx.cn/vm/evyZFtf.aspx",
-                task.getDescription());
+        assertEquals(MessageHash.normalize(notice), task.getDescription());
     }
 
     private static Task findTask(DataLayer layer, String title) {
