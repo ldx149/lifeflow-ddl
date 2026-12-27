@@ -97,7 +97,6 @@ public final class NotificationImportDialog extends JDialog {
 
     private ImportResult importResult;
     private boolean imported;
-    private boolean duplicateNotice;
     private boolean updatingNotice;
 
     private NotificationImportDialog(Window owner, DataLayer layer, User currentUser) {
@@ -405,7 +404,6 @@ public final class NotificationImportDialog extends JDialog {
         if (updatingNotice || imported) {
             return;
         }
-        duplicateNotice = false;
         clearMessage();
         if (draftModel.getRowCount() > 0) {
             draftModel.clear();
@@ -446,7 +444,6 @@ public final class NotificationImportDialog extends JDialog {
         } finally {
             updatingNotice = false;
         }
-        duplicateNotice = false;
         draftModel.clear();
         clearMessage();
         updateDraftSummary();
@@ -459,7 +456,6 @@ public final class NotificationImportDialog extends JDialog {
         String raw = noticeArea.getText();
         clearMessage();
         if (raw == null || raw.isBlank()) {
-            duplicateNotice = false;
             draftModel.clear();
             showMessage("请先粘贴或输入通知内容。", UiTheme.WARNING);
             updateDraftSummary();
@@ -468,16 +464,7 @@ public final class NotificationImportDialog extends JDialog {
             return;
         }
         try {
-            if (layer.notificationImportService().isDuplicateMessage(raw)) {
-                duplicateNotice = true;
-                draftModel.clear();
-                showMessage("该通知内容已经导入过，不能重复导入。", UiTheme.DANGER);
-                updateDraftSummary();
-                updateDraftActions();
-                return;
-            }
             List<TaskDraft> drafts = layer.notificationImportService().preview(raw);
-            duplicateNotice = false;
             draftModel.setDrafts(drafts);
             updateDraftSummary();
             updateDraftActions();
@@ -511,7 +498,6 @@ public final class NotificationImportDialog extends JDialog {
             }
             draftTable.requestFocusInWindow();
         } catch (RuntimeException exception) {
-            duplicateNotice = false;
             draftModel.clear();
             showMessage("解析失败：" + exception.getMessage(), UiTheme.DANGER);
             updateDraftSummary();
@@ -569,12 +555,6 @@ public final class NotificationImportDialog extends JDialog {
             return;
         }
         try {
-            if (layer.notificationImportService().isDuplicateMessage(raw)) {
-                duplicateNotice = true;
-                updateDraftActions();
-                showMessage("该通知内容已经导入过，不能重复导入。", UiTheme.DANGER);
-                return;
-            }
             List<TaskDraft> drafts = collectDrafts();
             ImportOptions options = ImportOptions.defaults()
                     .withCourseId(selectedValue(courseCombo))
@@ -685,8 +665,7 @@ public final class NotificationImportDialog extends JDialog {
         }
         markReviewedButton.setEnabled(!imported && hasWarning);
         removeButton.setEnabled(!imported && hasSelection);
-        importButton.setEnabled(!imported && !duplicateNotice
-                && draftModel.getRowCount() > 0);
+        importButton.setEnabled(!imported && draftModel.getRowCount() > 0);
         draftHintLabel.setText(selectedWarning == null
                 ? DRAFT_HINT
                 : "核对提示：" + selectedWarning + "  修改后点击“标记已核对”。");

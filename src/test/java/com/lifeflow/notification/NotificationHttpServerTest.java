@@ -114,15 +114,25 @@ class NotificationHttpServerTest {
     }
 
     @Test
-    void duplicateNotificationReturnsConflictWithoutCreatingDataAgain() throws Exception {
+    void duplicateNotificationCanBeImportedAgainAfterTheTaskIsDeleted() throws Exception {
         assertEquals(201, send(post(server.getEndpoint(), ONE_TASK_NOTICE)).statusCode());
         String variant = "  " + ONE_TASK_NOTICE.replace("\n", "\r\n") + "\r\n";
+        Task existing = layer.taskService().listTasks().get(0);
+        assertTrue(layer.taskService().completeTask(existing.getId()).isOk());
 
         HttpResponse<String> duplicate = send(post(server.getEndpoint(), variant));
 
         assertEquals(409, duplicate.statusCode());
-        assertEquals(error("duplicate_notification", "该通知内容已经导入过"),
+        assertEquals(error("no_new_tasks", "没有可导入的新任务（任务均已存在）"),
                 duplicate.body());
+        assertEquals(1, layer.taskService().listTasks().size());
+        assertEquals(1, countMessages());
+
+        assertTrue(layer.taskService().deleteTask(existing.getId()).isOk());
+
+        HttpResponse<String> afterDelete = send(post(server.getEndpoint(), variant));
+
+        assertEquals(201, afterDelete.statusCode(), afterDelete.body());
         assertEquals(1, layer.taskService().listTasks().size());
         assertEquals(1, countMessages());
     }
@@ -163,7 +173,6 @@ class NotificationHttpServerTest {
                 response.body());
         assertEquals(1, layer.taskService().listTasks().size());
         assertEquals(0, countMessages());
-        assertFalse(layer.notificationImportService().isDuplicateMessage(ONE_TASK_NOTICE));
     }
 
     @Test

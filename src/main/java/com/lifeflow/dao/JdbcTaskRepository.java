@@ -125,6 +125,22 @@ public final class JdbcTaskRepository implements TaskRepository {
         }
     }
 
+    @Override
+    public boolean existsDuplicate(Connection connection, String title, Long courseId,
+            String dueAt) throws SQLException {
+        String sql = "SELECT 1 FROM tasks WHERE title = ? "
+                + "AND COALESCE(course_id, -1) = COALESCE(?, -1) "
+                + "AND COALESCE(due_at, '') = COALESCE(?, '') LIMIT 1";
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, title);
+            JdbcValues.setNullableLong(statement, 2, courseId);
+            statement.setString(3, dueAt);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next();
+            }
+        }
+    }
+
     private static void bind(PreparedStatement statement, Task task, boolean update)
             throws SQLException {
         statement.setString(1, task.getTitle());

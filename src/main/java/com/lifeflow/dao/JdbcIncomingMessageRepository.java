@@ -44,6 +44,19 @@ public final class JdbcIncomingMessageRepository implements IncomingMessageRepos
     }
 
     @Override
+    public Optional<IncomingMessage> findByHash(Connection connection, String contentHash)
+            throws SQLException {
+        String sql = "SELECT id, source, raw_text, content_hash, created_at "
+                + "FROM incoming_messages WHERE content_hash = ? LIMIT 1";
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, contentHash);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next() ? Optional.of(map(resultSet)) : Optional.empty();
+            }
+        }
+    }
+
+    @Override
     public Optional<IncomingMessage> findById(Connection connection, long id)
             throws SQLException {
         String sql = "SELECT id, source, raw_text, content_hash, created_at "
@@ -54,14 +67,18 @@ public final class JdbcIncomingMessageRepository implements IncomingMessageRepos
                 if (!resultSet.next()) {
                     return Optional.empty();
                 }
-                IncomingMessage message = new IncomingMessage();
-                message.setId(resultSet.getLong("id"));
-                message.setSource(resultSet.getString("source"));
-                message.setRawText(resultSet.getString("raw_text"));
-                message.setContentHash(resultSet.getString("content_hash"));
-                message.setCreatedAt(JdbcValues.parseDateTime(resultSet, "created_at"));
-                return Optional.of(message);
+                return Optional.of(map(resultSet));
             }
         }
+    }
+
+    private static IncomingMessage map(ResultSet resultSet) throws SQLException {
+        IncomingMessage message = new IncomingMessage();
+        message.setId(resultSet.getLong("id"));
+        message.setSource(resultSet.getString("source"));
+        message.setRawText(resultSet.getString("raw_text"));
+        message.setContentHash(resultSet.getString("content_hash"));
+        message.setCreatedAt(JdbcValues.parseDateTime(resultSet, "created_at"));
+        return message;
     }
 }

@@ -16,12 +16,14 @@ import com.lifeflow.parser.TaskDraft;
 import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 通知文本导入服务：解析通知、保存来源消息并批量创建任务。
  *
- * <p>一次导入在一个数据库事务中完成：先确认通知内容没有导入过，再校验课程和负责人，
- * 跳过已经存在的未完成任务，最后写入新任务和来源消息。任意一步失败都会回滚本次导入。</p>
+ * <p>一次导入在一个数据库事务中完成：校验课程和负责人，跳过当前仍然存在的未完成任务，
+ * 写入新任务并创建或复用来源消息。已经删除的任务不会阻止相同通知再次导入。
+ * 任意一步失败都会回滚本次导入。</p>
  *
  * <p>带 {@link TaskDraft#needsReview()} 提示的草稿（例如存在多个可能截止时间）不会被自动导入；
  * 界面可以先调用 {@link #preview(String)} 让用户核对、修改后再调用
@@ -71,9 +73,6 @@ public final class NotificationImportService {
             if (normalized.isEmpty()) {
                 throw new ValidationException("通知内容不能为空");
             }
-            if (isDuplicateMessage(normalized)) {
-                throw new ValidationException("该通知内容已经导入过");
-            }
             List<TaskDraft> drafts = parser.parseMessage(normalized);
             if (drafts.isEmpty()) {
                 throw new ValidationException("未识别到可导入的任务");
@@ -85,7 +84,7 @@ public final class NotificationImportService {
     }
 
     /**
-     * 导入已经核对过的任务草稿。原始通知文本仍会用于内容去重和来源记录。
+     * 导入已经核对过的任务草稿。原始通知文本用于关联来源记录。
      */
     public ServiceResult<ImportResult> importDrafts(String rawText, List<TaskDraft> drafts,
             ImportOptions options) {
@@ -105,17 +104,6 @@ public final class NotificationImportService {
         return parser.parseMessage(normalized);
     }
 
-    /** 检查规范化后的通知内容是否已经导入过。 */
-    public boolean isDuplicateMessage(String rawText) {
-        String normalized = MessageHash.normalize(rawText);
-        if (normalized.isEmpty()) {
-            return false;
-        }
-        String contentHash = MessageHash.contentHash(normalized);
-        return database.inTransaction(
-                connection -> messageRepository.existsByHash(connection, contentHash));
-    }
-
     private ServiceResult<ImportResult> createResult(String rawText, List<TaskDraft> drafts,
             ImportOptions options) {
         String normalized = MessageHash.normalize(rawText);
@@ -130,15 +118,14 @@ public final class NotificationImportService {
 
         String contentHash = MessageHash.contentHash(normalized);
         ImportOutcome outcome = database.inTransaction(connection -> {
-            if (messageRepository.existsByHash(connection, contentHash)) {
-                throw new ValidationException("该通知内容已经导入过");
-            }
+            Optional<IncomingMessage> existingMessage =
+                    messageRepository.findByHash(connection, contentHash);
             validateReferences(connection, effectiveOptions);
             List<Task> createdTasks = new ArrayList<Task>();
             List<String> warnings = new ArrayList<String>();
             for (TaskDraft draft : drafts) {
                 Task task = toTask(draft, effectiveOptions);
-                if (taskRepository.existsOpenDuplicate(connection, task.getTitle(),
+                if (taskRepository.existsDuplicate(connection, task.getTitle(),
                         task.getCourseId(),
                         task.getDueAt() == null ? null : task.getDueAt().toString())) {
                     warnings.add("任务已存在，已跳过：" + task.getTitle());
@@ -150,9 +137,14 @@ public final class NotificationImportService {
             if (createdTasks.isEmpty()) {
                 throw new ValidationException("没有可导入的新任务（任务均已存在）");
             }
-            IncomingMessage message = new IncomingMessage(
-                    effectiveOptions.getSource().value(), normalized, contentHash);
-            messageRepository.insert(connection, message);
+            IncomingMessage message;
+            if (existingMessage.isPresent()) {
+                message = existingMessage.get();
+            } else {
+                message = new IncomingMessage(
+                        effectiveOptions.getSource().value(), normalized, contentHash);
+                messageRepository.insert(connection, message);
+            }
             return new ImportOutcome(message, createdTasks, warnings);
         });
         return ServiceResult.success(

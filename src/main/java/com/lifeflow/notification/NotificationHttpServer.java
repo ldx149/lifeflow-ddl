@@ -253,8 +253,6 @@ public final class NotificationHttpServer implements AutoCloseable {
             throws IOException {
         String detail = message == null || message.isBlank() ? "通知导入失败" : message;
         switch (detail) {
-            case "该通知内容已经导入过" ->
-                    sendError(exchange, 409, "duplicate_notification", detail);
             case "没有可导入的新任务（任务均已存在）" ->
                     sendError(exchange, 409, "no_new_tasks", detail);
             case "通知内容不能为空" ->
