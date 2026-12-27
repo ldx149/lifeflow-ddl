@@ -2,7 +2,6 @@ package com.lifeflow.ui;
 
 import com.lifeflow.DataLayer;
 import com.lifeflow.common.ServiceResult;
-import com.lifeflow.model.Course;
 import com.lifeflow.model.Task;
 import com.lifeflow.model.TaskPriority;
 import com.lifeflow.model.TaskStatus;
@@ -48,13 +47,12 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
 /**
- * 主窗口：任务列表、筛选、统计概览、提醒、导出以及任务/课程操作。
+ * 主窗口：任务列表、筛选、统计概览、提醒、导出以及任务操作。
  */
 public final class MainFrame extends JFrame {
     private final DataLayer layer;
@@ -79,8 +77,6 @@ public final class MainFrame extends JFrame {
     private final JTextField searchField = new HintTextField("搜索标题或描述", 16);
     private final JComboBox<UiChoice<TaskStatus>> statusFilter =
             new JComboBox<UiChoice<TaskStatus>>();
-    private final JComboBox<UiChoice<Long>> courseFilter =
-            new JComboBox<UiChoice<Long>>();
     private final JComboBox<UiChoice<Long>> assigneeFilter =
             new JComboBox<UiChoice<Long>>();
 
@@ -95,7 +91,6 @@ public final class MainFrame extends JFrame {
     private final AppButton completeButton = new AppButton("完成任务", AppButton.Style.SECONDARY);
     private final AppButton reopenButton = new AppButton("恢复", AppButton.Style.SECONDARY);
     private final AppButton deleteButton = new AppButton("删除", AppButton.Style.DANGER);
-    private final AppButton courseButton = new AppButton("管理课程", AppButton.Style.SECONDARY);
     private final AppButton refreshButton = new AppButton("刷新", AppButton.Style.GHOST);
     private final AppButton reminderButton = new AppButton("提醒", AppButton.Style.SECONDARY);
     private final AppButton statisticsButton = new AppButton("统计", AppButton.Style.GHOST);
@@ -105,8 +100,6 @@ public final class MainFrame extends JFrame {
     private final JTextArea descriptionArea = new JTextArea(2, 20);
     private final JLabel statusLabel = UiTheme.label("", Font.PLAIN, 11, UiTheme.TEXT_MUTED);
 
-    private final Map<Long, Course> coursesById = new LinkedHashMap<Long, Course>();
-    private final Map<Long, String> courseLabels = new HashMap<Long, String>();
     private final Map<Long, String> userLabels = new HashMap<Long, String>();
     private final List<Task> allTasks = new ArrayList<Task>();
     private final List<Task> visibleTasks = new ArrayList<Task>();
@@ -134,17 +127,10 @@ public final class MainFrame extends JFrame {
         statusFilter.addItem(new UiChoice<TaskStatus>(TaskStatus.PENDING, "待完成"));
         statusFilter.addItem(new UiChoice<TaskStatus>(TaskStatus.COMPLETED, "已完成"));
         styleCombo(statusFilter, 110);
-        courseFilter.addItem(new UiChoice<Long>(null, "全部课程"));
-        styleCombo(courseFilter, 180);
         assigneeFilter.addItem(new UiChoice<Long>(null, "全部负责人"));
         styleCombo(assigneeFilter, 150);
 
         statusFilter.addActionListener(event -> {
-            if (!updatingFilters) {
-                applyFilters(null);
-            }
-        });
-        courseFilter.addActionListener(event -> {
             if (!updatingFilters) {
                 applyFilters(null);
             }
@@ -187,7 +173,6 @@ public final class MainFrame extends JFrame {
         completeButton.setToolTipText("将选中任务标记为已完成");
         reopenButton.setToolTipText("将选中任务恢复为待完成");
         deleteButton.setToolTipText("删除选中任务（Delete）");
-        courseButton.setToolTipText("新增、启用或停用课程");
         refreshButton.setToolTipText("重新加载数据（F5）");
         reminderButton.setToolTipText("查看或设置选中任务的提醒");
         statisticsButton.setToolTipText("查看全部任务统计");
@@ -201,7 +186,6 @@ public final class MainFrame extends JFrame {
         completeButton.addActionListener(event -> changeStatus(TaskStatus.COMPLETED));
         reopenButton.addActionListener(event -> changeStatus(TaskStatus.PENDING));
         deleteButton.addActionListener(event -> deleteSelectedTask());
-        courseButton.addActionListener(event -> manageCourses());
         refreshButton.addActionListener(event -> reloadWithSelection());
         reminderButton.addActionListener(event -> manageReminder());
         statisticsButton.addActionListener(event -> showStatistics());
@@ -286,8 +270,6 @@ public final class MainFrame extends JFrame {
         bar.add(searchField);
         bar.add(UiTheme.label("状态", Font.BOLD, 12, UiTheme.TEXT));
         bar.add(statusFilter);
-        bar.add(UiTheme.label("课程", Font.BOLD, 12, UiTheme.TEXT));
-        bar.add(courseFilter);
         bar.add(UiTheme.label("负责人", Font.BOLD, 12, UiTheme.TEXT));
         bar.add(assigneeFilter);
 
@@ -325,7 +307,6 @@ public final class MainFrame extends JFrame {
         right.setOpaque(false);
         right.add(statisticsButton);
         right.add(exportButton);
-        right.add(courseButton);
         right.add(refreshButton);
 
         bar.add(left, BorderLayout.WEST);
@@ -494,9 +475,6 @@ public final class MainFrame extends JFrame {
         updatingFilters = true;
         searchField.setText("");
         statusFilter.setSelectedIndex(0);
-        if (courseFilter.getItemCount() > 0) {
-            courseFilter.setSelectedIndex(0);
-        }
         if (assigneeFilter.getItemCount() > 0) {
             assigneeFilter.setSelectedIndex(0);
         }
@@ -507,23 +485,16 @@ public final class MainFrame extends JFrame {
     private void loadData(Long selectTaskId) {
         try {
             List<Task> tasks = layer.taskService().listTasks();
-            List<Course> courses = layer.courseService().listCourses(true);
             List<User> users = layer.authService().listUsers();
 
             allTasks.clear();
             allTasks.addAll(tasks);
-            coursesById.clear();
-            courseLabels.clear();
-            for (Course course : courses) {
-                coursesById.put(course.getId(), course);
-                courseLabels.put(course.getId(), course.getCode() + " · " + course.getName());
-            }
             userLabels.clear();
             for (User user : users) {
                 userLabels.put(user.getId(), user.getDisplayName());
             }
 
-            updateFilterChoices(courses, users);
+            updateFilterChoices(users);
             updateSummary();
             applyFilters(selectTaskId);
         } catch (RuntimeException exception) {
@@ -531,19 +502,10 @@ public final class MainFrame extends JFrame {
         }
     }
 
-    private void updateFilterChoices(List<Course> courses, List<User> users) {
-        Long selectedCourseId = selectedValue(courseFilter);
+    private void updateFilterChoices(List<User> users) {
         Long selectedAssigneeId = selectedValue(assigneeFilter);
         updatingFilters = true;
         try {
-            courseFilter.removeAllItems();
-            courseFilter.addItem(new UiChoice<Long>(null, "全部课程"));
-            for (Course course : courses) {
-                courseFilter.addItem(new UiChoice<Long>(
-                        course.getId(), course.getCode() + " · " + course.getName()));
-            }
-            selectChoice(courseFilter, selectedCourseId);
-
             assigneeFilter.removeAllItems();
             assigneeFilter.addItem(new UiChoice<Long>(null, "全部负责人"));
             for (User user : users) {
@@ -566,14 +528,13 @@ public final class MainFrame extends JFrame {
 
     private void applyFilters(Long selectTaskId) {
         TaskStatus status = selectedValue(statusFilter);
-        Long courseId = selectedValue(courseFilter);
         Long assigneeId = selectedValue(assigneeFilter);
         List<Task> visible = UiSupport.filterTasks(
-                allTasks, searchField.getText(), status, courseId, assigneeId);
+                allTasks, searchField.getText(), status, null, assigneeId);
         visibleTasks.clear();
         visibleTasks.addAll(visible);
         exportButton.setEnabled(!visible.isEmpty());
-        tableModel.setTasks(visible, courseLabels, userLabels);
+        tableModel.setTasks(visible, userLabels);
 
         CardLayout layout = (CardLayout) tableCards.getLayout();
         layout.show(tableCards, visible.isEmpty() ? "empty" : "table");
@@ -717,16 +678,6 @@ public final class MainFrame extends JFrame {
             loadData(null);
         } catch (RuntimeException exception) {
             alert("删除失败", exception.getMessage());
-        }
-    }
-
-    private void manageCourses() {
-        try {
-            if (CourseDialog.show(this, layer)) {
-                reloadWithSelection();
-            }
-        } catch (RuntimeException exception) {
-            alert("课程管理失败", exception.getMessage());
         }
     }
 

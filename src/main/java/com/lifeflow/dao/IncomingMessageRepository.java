@@ -11,5 +11,8 @@ public interface IncomingMessageRepository {
 
     boolean existsByHash(Connection connection, String contentHash) throws SQLException;
 
+    Optional<IncomingMessage> findByHash(Connection connection, String contentHash)
+            throws SQLException;
+
     Optional<IncomingMessage> findById(Connection connection, long id) throws SQLException;
 }

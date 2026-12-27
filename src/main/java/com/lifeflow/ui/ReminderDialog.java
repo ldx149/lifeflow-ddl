@@ -41,7 +41,8 @@ public final class ReminderDialog extends JDialog {
     private final JList<String> reminderList = new JList<String>(listModel);
     private final List<Reminder> reminders = new ArrayList<Reminder>();
     private final JLabel reminderCountLabel = new JLabel("已有提醒（0）");
-    private final JTextField remindAtField = new HintTextField("例如 2026-12-30 16:00", 18);
+    private final JTextField remindAtField =
+            new HintTextField("例如 明天16:00、2026-12-30 16:00", 18);
     private final JLabel errorLabel = new JLabel(" ");
     private final AppButton addButton = new AppButton("添加提醒", AppButton.Style.PRIMARY);
     private final AppButton cancelButton = new AppButton("取消选中提醒", AppButton.Style.DANGER);

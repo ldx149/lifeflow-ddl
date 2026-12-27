@@ -2,7 +2,6 @@ package com.lifeflow.ui;
 
 import com.lifeflow.DataLayer;
 import com.lifeflow.common.ServiceResult;
-import com.lifeflow.model.Course;
 import com.lifeflow.model.TaskPriority;
 import com.lifeflow.model.User;
 import com.lifeflow.notification.ImportOptions;
@@ -56,8 +55,6 @@ public final class NotificationImportDialog extends JDialog {
     private final User currentUser;
 
     private final JTextArea noticeArea = new JTextArea(5, 50);
-    private final JComboBox<UiChoice<Long>> courseCombo =
-            new JComboBox<UiChoice<Long>>();
     private final JComboBox<UiChoice<Long>> assigneeCombo =
             new JComboBox<UiChoice<Long>>();
     private final JComboBox<UiChoice<TaskPriority>> priorityCombo =
@@ -86,7 +83,8 @@ public final class NotificationImportDialog extends JDialog {
     private final JTextArea resultArea = new JTextArea(3, 20);
     private final JLabel messageLabel = new JLabel(" ");
     private final AppButton parseButton = new AppButton("解析预览", AppButton.Style.PRIMARY);
-    private final AppButton pasteButton = new AppButton("粘贴", AppButton.Style.SECONDARY);
+    private final AppButton pasteButton =
+            new AppButton("粘贴并解析", AppButton.Style.SECONDARY);
     private final AppButton clearButton = new AppButton("清空", AppButton.Style.GHOST);
     private final AppButton markReviewedButton =
             new AppButton("标记已核对", AppButton.Style.SECONDARY);
@@ -96,7 +94,6 @@ public final class NotificationImportDialog extends JDialog {
 
     private ImportResult importResult;
     private boolean imported;
-    private boolean duplicateNotice;
     private boolean updatingNotice;
 
     private NotificationImportDialog(Window owner, DataLayer layer, User currentUser) {
@@ -165,11 +162,6 @@ public final class NotificationImportDialog extends JDialog {
     }
 
     private void loadOptions() {
-        courseCombo.addItem(new UiChoice<Long>(null, "不关联课程"));
-        for (Course course : layer.courseService().listCourses(false)) {
-            courseCombo.addItem(new UiChoice<Long>(
-                    course.getId(), course.getCode() + " · " + course.getName()));
-        }
         assigneeCombo.addItem(new UiChoice<Long>(null, "未分配"));
         for (User user : layer.authService().listUsers()) {
             if (user.isActive()) {
@@ -185,7 +177,6 @@ public final class NotificationImportDialog extends JDialog {
                 : null;
         selectLong(assigneeCombo, currentUserId);
         selectPriority(priorityCombo, TaskPriority.MEDIUM);
-        styleCombo(courseCombo, 220);
         styleCombo(assigneeCombo, 190);
         styleCombo(priorityCombo, 90);
     }
@@ -219,7 +210,7 @@ public final class NotificationImportDialog extends JDialog {
         JLabel title = UiTheme.label("导入通知", Font.BOLD, 22, UiTheme.TEXT);
         title.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel subtitle = UiTheme.label(
-                "粘贴课程群通知，解析成任务草稿；核对歧义后再确认批量导入。",
+                "粘贴群通知，解析成任务草稿；核对歧义后再确认批量导入。",
                 Font.PLAIN, 13, UiTheme.TEXT_MUTED);
         subtitle.setAlignmentX(Component.LEFT_ALIGNMENT);
         heading.add(title);
@@ -242,7 +233,7 @@ public final class NotificationImportDialog extends JDialog {
                 BorderLayout.WEST);
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         actions.setOpaque(false);
-        pasteButton.setToolTipText("从剪贴板读取通知文本");
+        pasteButton.setToolTipText("从剪贴板读取通知文本并立即生成任务草稿");
         actions.add(pasteButton);
         actions.add(clearButton);
         header.add(actions, BorderLayout.EAST);
@@ -274,8 +265,6 @@ public final class NotificationImportDialog extends JDialog {
     private JPanel createOptionsRow() {
         JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         row.setOpaque(false);
-        row.add(UiTheme.label("默认课程", Font.BOLD, 12, UiTheme.TEXT));
-        row.add(courseCombo);
         row.add(UiTheme.label("默认负责人", Font.BOLD, 12, UiTheme.TEXT));
         row.add(assigneeCombo);
         row.add(UiTheme.label("默认优先级", Font.BOLD, 12, UiTheme.TEXT));
@@ -404,7 +393,6 @@ public final class NotificationImportDialog extends JDialog {
         if (updatingNotice || imported) {
             return;
         }
-        duplicateNotice = false;
         clearMessage();
         if (draftModel.getRowCount() > 0) {
             draftModel.clear();
@@ -430,7 +418,7 @@ public final class NotificationImportDialog extends JDialog {
             noticeArea.setText(text);
             noticeArea.setCaretPosition(0);
             noticeArea.requestFocusInWindow();
-            showMessage("已粘贴通知内容，请点击“解析预览”。", UiTheme.TEXT_MUTED);
+            parseNotice();
         } catch (RuntimeException exception) {
             showMessage("粘贴失败：" + exception.getMessage(), UiTheme.DANGER);
         } catch (Exception exception) {
@@ -445,7 +433,6 @@ public final class NotificationImportDialog extends JDialog {
         } finally {
             updatingNotice = false;
         }
-        duplicateNotice = false;
         draftModel.clear();
         clearMessage();
         updateDraftSummary();
@@ -458,7 +445,6 @@ public final class NotificationImportDialog extends JDialog {
         String raw = noticeArea.getText();
         clearMessage();
         if (raw == null || raw.isBlank()) {
-            duplicateNotice = false;
             draftModel.clear();
             showMessage("请先粘贴或输入通知内容。", UiTheme.WARNING);
             updateDraftSummary();
@@ -467,16 +453,7 @@ public final class NotificationImportDialog extends JDialog {
             return;
         }
         try {
-            if (layer.notificationImportService().isDuplicateMessage(raw)) {
-                duplicateNotice = true;
-                draftModel.clear();
-                showMessage("该通知内容已经导入过，不能重复导入。", UiTheme.DANGER);
-                updateDraftSummary();
-                updateDraftActions();
-                return;
-            }
             List<TaskDraft> drafts = layer.notificationImportService().preview(raw);
-            duplicateNotice = false;
             draftModel.setDrafts(drafts);
             updateDraftSummary();
             updateDraftActions();
@@ -505,7 +482,6 @@ public final class NotificationImportDialog extends JDialog {
             }
             draftTable.requestFocusInWindow();
         } catch (RuntimeException exception) {
-            duplicateNotice = false;
             draftModel.clear();
             showMessage("解析失败：" + exception.getMessage(), UiTheme.DANGER);
             updateDraftSummary();
@@ -563,15 +539,8 @@ public final class NotificationImportDialog extends JDialog {
             return;
         }
         try {
-            if (layer.notificationImportService().isDuplicateMessage(raw)) {
-                duplicateNotice = true;
-                updateDraftActions();
-                showMessage("该通知内容已经导入过，不能重复导入。", UiTheme.DANGER);
-                return;
-            }
             List<TaskDraft> drafts = collectDrafts();
             ImportOptions options = ImportOptions.defaults()
-                    .withCourseId(selectedValue(courseCombo))
                     .withAssigneeId(selectedValue(assigneeCombo))
                     .withPriority(selectedValue(priorityCombo));
             ServiceResult<ImportResult> result =
@@ -634,7 +603,6 @@ public final class NotificationImportDialog extends JDialog {
         pasteButton.setEnabled(!locked);
         clearButton.setEnabled(!locked);
         parseButton.setEnabled(!locked);
-        courseCombo.setEnabled(!locked);
         assigneeCombo.setEnabled(!locked);
         priorityCombo.setEnabled(!locked);
         draftModel.setEditable(!locked);
@@ -667,8 +635,7 @@ public final class NotificationImportDialog extends JDialog {
         }
         markReviewedButton.setEnabled(!imported && hasWarning);
         removeButton.setEnabled(!imported && hasSelection);
-        importButton.setEnabled(!imported && !duplicateNotice
-                && draftModel.getRowCount() > 0);
+        importButton.setEnabled(!imported && draftModel.getRowCount() > 0);
         draftHintLabel.setText(selectedWarning == null
                 ? DRAFT_HINT
                 : "核对提示：" + selectedWarning + "  修改后点击“标记已核对”。");

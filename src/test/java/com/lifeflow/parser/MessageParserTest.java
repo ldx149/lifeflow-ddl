@@ -172,6 +172,70 @@ class MessageParserTest {
     }
 
     @Test
+    void noticeFallsBackToAMeaningfulEventWithDateAndStartTime() {
+        List<TaskDraft> tasks = drafts(
+                "广州新华学院与中山大学联合主办的“艺心向党 乐润初心”交流音乐会"
+                        + "将于12月25日（周五）19:30—21:00在珠海校区音乐厅举行。"
+                        + "两校师生同台献艺，欢迎各位同学前往观看。");
+
+        assertEquals(List.of(task(
+                "“艺心向党 乐润初心”交流音乐会",
+                LocalDate.of(2026, 12, 25),
+                LocalTime.of(19, 30))), tasks);
+    }
+
+    @Test
+    void noticeKeepsTheAssignmentSubjectAndDropsFragmentedInstructions() {
+        List<TaskDraft> tasks = drafts(
+                "@所有人各位同学们好，理论课的第六次作业（查找与排序）如上。"
+                        + "同学们自行查看文件完成并提交\n\n"
+                        + "作业提交链接为：https://send2me.cn/example-link");
+
+        assertEquals(List.of(task("理论课的第六次作业（查找与排序）")), tasks);
+    }
+
+    @Test
+    void structuredNoticeUsesWorkContentAndIgnoresContactMetadata() {
+        List<TaskDraft> tasks = drafts(
+                "工作地点：教学大楼F309\n"
+                        + "工作内容：清点并分发寒招物资\n"
+                        + "志愿者人数：7人\n"
+                        + "志愿者保障：志愿时\n"
+                        + "报名方式：私信负责人郑淇雯，联系电话13422384201");
+
+        assertEquals(List.of(task("清点并分发寒招物资")), tasks);
+    }
+
+    @Test
+    void explicitLabeledDeadlineUsesTheLeadingSubjectAsTheTaskTitle() {
+        List<TaskDraft> tasks = drafts(
+                "提醒：2027年度大创项目申报DDL为12月28日14:00，"
+                        + "请大家及时登录系统完成填报。\n\n"
+                        + "表格中有不少老师陆续更新了课题，鼓励大家积极揭榜。");
+
+        assertEquals(List.of(task(
+                "2027年度大创项目申报",
+                LocalDate.of(2026, 12, 28),
+                LocalTime.of(14, 0))), tasks);
+    }
+
+    @Test
+    void academicWeekAndRedundantWeekdayDoNotBreakExplicitDeadlines() {
+        List<TaskDraft> tasks = drafts(
+                "反馈截止时间：十六周 周五（12月25日）中午12:00。"
+                        + "活动负责人核实错漏名单及积分数，"
+                        + "在系统中补报错漏积分名单（缺谁报谁、缺多少报多少），"
+                        + "重复上报视为虚假上报，作弊行为！\n"
+                        + "截止时间：十六周 周五（12月25日）下午5:30。\n"
+                        + "如课外积分有问题，请务必在截止时间前联系活动负责人或组织者核对。");
+
+        assertEquals(List.of(
+                task("反馈", LocalDate.of(2026, 12, 25), LocalTime.of(12, 0)),
+                task("联系活动负责人或组织者核对",
+                        LocalDate.of(2026, 12, 25), LocalTime.of(17, 30))), tasks);
+    }
+
+    @Test
     void noticeSplitsThreeJoinedActionsAndKeepsLeadingDeadline() {
         List<TaskDraft> tasks = drafts("请于明天下午五点前提交报告，并上传附件并填写表格。");
         assertEquals(List.of(
@@ -240,8 +304,11 @@ class MessageParserTest {
     }
 
     @Test
-    void noticeWithoutActionHasNoDrafts() {
-        assertEquals(List.of(), drafts("温馨提示：说明会周五举行。下周一 18:00。\n谢谢。"));
+    void noticeDateAloneCreatesADraftWithoutRequiringAnActionWord() {
+        assertEquals(List.of(task("说明会举行", LocalDate.of(2026, 11, 13))),
+                drafts("温馨提示：说明会周五举行。下周一 18:00。\n谢谢。"));
+        assertEquals(List.of(task("系统更新", LocalDate.of(2026, 12, 25))),
+                drafts("请留意：系统12月25日更新。"));
     }
 
     // ── 作业公告 ────────────────────────────────────────────────────────────

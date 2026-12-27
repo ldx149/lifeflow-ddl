@@ -110,7 +110,8 @@ public final class MessageParser {
                     + "|(?:[，]|(?<![0-9]),|,(?![0-9]))(?!\\s*(?:或(?:者)?|还是|" + JOINER + "))"
                     + "|\\s+(?=" + NUMBERED_BULLET + ")", FLAGS);
     private static final Pattern NOTICE_PREFIX = Pattern.compile(
-            "^\\s*(?:通知(?:如下)?|公告|温馨提示)\\s*[:：]\\s*");
+            "^\\s*(?:通知(?:如下)?|公告|温馨提示|提醒(?:如下)?|"
+                    + "请留意|请注意)\\s*[:：]\\s*");
     private static final Pattern BRACKETED_HEADING = Pattern.compile(
             "^\\s*【[^】\\r\\n]{1,40}】\\s*(?=\\S)");
     private static final Pattern SALUTATION = Pattern.compile(
@@ -169,6 +170,62 @@ public final class MessageParser {
             "(?:[，,]\\s*)?" + JOINER + "\\s*");
     private static final Pattern EMPTY_PARENS = Pattern.compile("(?<=[(（])\\s*(?=[)）])");
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+    private static final Pattern RELATIVE_DEADLINE_PREFIX = Pattern.compile(
+            "^\\s*(?:在|于)?\\s*(?:该|这个)?(?:截止时间|截止日期|DDL)"
+                    + "\\s*(?:之前|以前|前)\\s*",
+            CI);
+    private static final Pattern FALLBACK_EVENT_TIME = Pattern.compile(
+            DATE + "\\s*(?:[（(](?:周|星期|礼拜)[一二三四五六日天][）)])?\\s*" + CLOCK,
+            FLAGS);
+    private static final Pattern FALLBACK_ASSIGNMENT_SUBJECT = Pattern.compile(
+            "(?<subject>(?:[\\u4e00-\\u9fffA-Za-z0-9]{1,16}课的?)?"
+                    + "(?:第(?:" + NUMBER + ")次\\s*)?"
+                    + "(?:作业|实验报告|课程报告|课程设计|实验任务|习题)"
+                    + "(?:\\s*[（(][^）)]{1,50}[）)])?)",
+            FLAGS);
+    private static final String EVENT_KEYWORD =
+            "(?:音乐会|演出|活动|讲座|比赛|会议|大会|晚会|典礼|展览|培训|"
+                    + "答辩|汇报|宣讲会|说明会)";
+    private static final Pattern QUOTED_EVENT_SUBJECT = Pattern.compile(
+            "[“\"]([^”\"]{1,50})[”\"]\\s*((?:交流|主题|系列)?"
+                    + EVENT_KEYWORD + ")", FLAGS);
+    private static final Pattern EVENT_SUBJECT_NOTICE = Pattern.compile(
+            "([^，,。！？!?；;\\r\\n]{1,70}?" + EVENT_KEYWORD + ")", FLAGS);
+    private static final Pattern FALLBACK_CHAT_PREFIX = Pattern.compile(
+            "^\\s*(?:@(?:所有人|全体成员|全体同学)(?=[\\s，,：:]|[\\u4e00-\\u9fff])"
+                    + "|@[^\\s，,。！？!?；;]{1,20}\\s+)?"
+                    + "(?:(?:各位)?(?:同学们|同学|大家)(?:好)?"
+                    + "[\\s，,、:：！!。]*)?", FLAGS);
+    private static final Pattern STRUCTURED_FIELD = Pattern.compile(
+            "(?m)^\\s*(?<label>[\\u4e00-\\u9fffA-Za-z]{2,10})"
+                    + "\\s*[:：]\\s*(?<value>[^\\r\\n]+?)\\s*$",
+            FLAGS);
+    private static final Set<String> STRUCTURED_TASK_LABELS = Set.of(
+            "工作内容", "工作任务", "任务内容", "活动内容", "主要任务",
+            "工作职责", "服务内容", "实践内容", "志愿工作");
+    private static final Set<String> STRUCTURED_NAME_LABELS = Set.of(
+            "活动名称", "项目名称", "任务名称", "活动主题", "项目主题");
+    private static final Pattern ASSIGNMENT_ENDING = Pattern.compile(
+            "(?:如上|如下|见群|见附件|请查看|自行查看).*$", FLAGS);
+    private static final Pattern ASSIGNMENT_REQUIREMENT = Pattern.compile(
+            "(?:如上|如下|完成|提交|上传|填写|上交|查看文件|自行查看|"
+                    + "截止|链接为|要求)", FLAGS);
+    private static final Pattern FALLBACK_REMINDER_PREFIX = Pattern.compile(
+            "^(?:提醒|提示|注意事项?|请大家注意)\\s*[:：]?\\s*", FLAGS);
+    private static final Pattern FALLBACK_EXPLICIT_DEADLINE = Pattern.compile(
+            "(?<prefix>[^\\r\\n。！？!?；;]{1,100}?)\\s*"
+                    + "(?<tag>" + TAG + ")\\s*"
+                    + "(?:(?:为|是|到|至|定在|[:：])\\s*)?"
+                    + DEADLINE.pattern(),
+            CI);
+    private static final Pattern ACADEMIC_WEEK_SUFFIX = Pattern.compile(
+            "(?:第)?(?:" + NUMBER + ")周\\s*(?=(?:周|星期|礼拜)[一二三四五六日天])",
+            FLAGS);
+    private static final Pattern WEEKDAY_WITH_PAREN_DATE = Pattern.compile(
+            "(?:周|星期|礼拜)[一二三四五六日天]\\s*[（(]\\s*"
+                    + "(" + DATE + ")"
+                    + "\\s*[）)]",
+            FLAGS);
 
     private static final String DIGITS = "〇一二三四五六七八九";
     private static final Map<String, Integer> RELATIVE_DAYS = Map.ofEntries(
@@ -209,7 +266,7 @@ public final class MessageParser {
             throw new ValidationException("任务标题不能为空");
         }
         LocalDate day = resolveToday();
-        String normalized = normalizeWidth(text).strip();
+        String normalized = normalizeAcademicCalendarText(normalizeWidth(text).strip());
         String notice = CHAT_TIMESTAMP.matcher(normalized).replaceAll("");
         List<Part> parts = noticeParts(notice, day);
         List<Phrase> candidates = new ArrayList<>();
@@ -256,7 +313,10 @@ public final class MessageParser {
         if (expression == null || expression.isBlank()) {
             throw new ValidationException("请填写截止时间");
         }
-        Phrase phrase = phrase(normalizeWidth(expression).strip(), resolveToday(), true);
+        Phrase phrase = phrase(
+                normalizeAcademicCalendarText(normalizeWidth(expression).strip()),
+                resolveToday(),
+                true);
         if (!phrase.issue().isEmpty()) {
             throw new ValidationException(phrase.issue());
         }
@@ -275,11 +335,25 @@ public final class MessageParser {
         }
         LocalDate day = resolveToday();
         // 单独一行的时间戳可能只是聊天消息的时间元数据，先去掉。
-        String text = CHAT_TIMESTAMP.matcher(normalizeWidth(message)).replaceAll("");
+        String text = normalizeAcademicCalendarText(
+                CHAT_TIMESTAMP.matcher(normalizeWidth(message)).replaceAll(""));
+        TaskDraft structured = structuredNoticeDraft(text, day);
+        if (structured != null) {
+            return List.of(structured);
+        }
         List<Phrase> drafts = resolveNoticeParts(noticeParts(text, day));
         List<TaskDraft> tasks = new ArrayList<>(drafts.size());
         for (Phrase draft : drafts) {
-            tasks.add(draft.draft());
+            TaskDraft task = draft.draft();
+            if (!isLowQualityDraft(task)) {
+                tasks.add(task);
+            }
+        }
+        if (tasks.isEmpty()) {
+            TaskDraft fallback = fallbackNoticeDraft(text, day);
+            if (fallback != null) {
+                return List.of(fallback);
+            }
         }
         return tasks;
     }
@@ -303,8 +377,9 @@ public final class MessageParser {
                 while (connectors.find()) {
                     String first = segment.substring(0, connectors.start());
                     String rest = segment.substring(connectors.end());
-                    Phrase left = phrase(first, today, false);
-                    if (!(isNoticeTask(left, false) && isNoticeTask(phrase(rest, today, false), false))) {
+                    Phrase left = phrase(first, today, false, true);
+                    if (!(isNoticeTask(left, false)
+                            && isNoticeTask(phrase(rest, today, false, true), false))) {
                         continue;
                     }
                     if (left.dueOn() != null && left.issue().isEmpty()) {
@@ -325,7 +400,7 @@ public final class MessageParser {
                 if (split) {
                     continue;
                 }
-                Phrase phrase = phrase(segment, today, false);
+                Phrase phrase = phrase(segment, today, false, true);
                 if (phrase.issue().isEmpty() && phrase.dueOn() == null && inherited != null) {
                     phrase = phrase.withDeadline(inherited.dueOn(), inherited.dueTime());
                 }
@@ -434,7 +509,12 @@ public final class MessageParser {
     // ── 单条短语解析 ───────────────────────────────────────────────────────
 
     private static Phrase phrase(String text, LocalDate today, boolean quick) {
-        text = text.strip();
+        return phrase(text, today, quick, false);
+    }
+
+    private static Phrase phrase(String text, LocalDate today,
+            boolean quick, boolean acceptAnyDate) {
+        text = normalizeAcademicCalendarText(text.strip());
         text = BULLET.matcher(text).replaceAll("");
         text = NOTICE_PREFIX.matcher(text).replaceAll("");
         text = BRACKETED_HEADING.matcher(text).replaceAll("");
@@ -501,7 +581,8 @@ public final class MessageParser {
                     || isAction(eventBefore)
                     || PUBLISHED_ASSIGNMENT.matcher(eventBefore).matches());
             if (!(tag != null || at != null || beforeLimit != null || followingTag != null
-                    || leading || scheduledEvent || alternative || trailingAction)) {
+                    || leading || scheduledEvent || alternative || trailingAction
+                    || acceptAnyDate)) {
                 continue;
             }
 
@@ -530,7 +611,7 @@ public final class MessageParser {
             offset = span.end();
         }
         titleParts.add(text.substring(offset));
-        String title = cleanTitle(String.join(" ", titleParts));
+        String title = cleanTitle(joinTitleParts(titleParts));
         if (deadlines.size() > 1) {
             issue = AMBIGUOUS;
         }
@@ -552,9 +633,189 @@ public final class MessageParser {
         }
         if (!deadlines.isEmpty()) {
             Deadline deadline = deadlines.iterator().next();
-            return new Phrase(title, deadline.dueOn(), deadline.dueTime(), "", "");
+            return new Phrase(
+                    title, deadline.dueOn(), deadline.dueTime(), "", originalTitle);
         }
         return new Phrase(title);
+    }
+
+    private static boolean isLowQualityDraft(TaskDraft draft) {
+        if (draft == null || draft.getTitle() == null || draft.getTitle().isBlank()) {
+            return true;
+        }
+        String title = draft.getTitle().strip();
+        if (title.matches("^(?:联系电话|联系人|联系方式|工作地点|活动地点|"
+                + "报名方式|志愿者人数|志愿者保障).*")) {
+            return true;
+        }
+        Matcher action = ACTION.matcher(title);
+        if (action.lookingAt()) {
+            String remainder = title.substring(action.end()).strip();
+            if (remainder.isEmpty()) {
+                return draft.getDueAt() == null;
+            }
+            if (remainder.endsWith("已经")
+                    || remainder.startsWith("同学")
+                    || remainder.startsWith("大家")
+                    || remainder.startsWith("自行")
+                    || remainder.startsWith("注意")
+                    || remainder.startsWith("按时")
+                    || remainder.startsWith("温馨提示")) {
+                return true;
+            }
+        }
+        return title.matches("(?:注意按时|按时完成|请按时|互相转告|有?通知)");
+    }
+
+    private static TaskDraft structuredNoticeDraft(String text, LocalDate today) {
+        Matcher matcher = STRUCTURED_FIELD.matcher(text);
+        String taskValue = null;
+        String nameValue = null;
+        while (matcher.find()) {
+            String label = normalizeWidth(matcher.group("label")).replaceAll("\\s+", "");
+            String value = matcher.group("value").strip();
+            if (value.isEmpty()) {
+                continue;
+            }
+            if (taskValue == null && STRUCTURED_TASK_LABELS.contains(label)) {
+                taskValue = value;
+            } else if (nameValue == null && STRUCTURED_NAME_LABELS.contains(label)) {
+                nameValue = value;
+            }
+        }
+        String selected = taskValue != null ? taskValue : nameValue;
+        if (selected == null) {
+            return null;
+        }
+        String title = cleanTitle(selected);
+        if (title.isBlank()) {
+            return null;
+        }
+        Deadline deadline = fallbackDeadline(text, today);
+        return new TaskDraft(
+                title.length() <= 120 ? title : title.substring(0, 117) + "...",
+                deadline == null ? null : deadline.dueOn(),
+                deadline == null ? null : deadline.dueTime());
+    }
+
+    private static TaskDraft fallbackNoticeDraft(String message, LocalDate today) {
+        TaskDraft explicitDeadline = fallbackExplicitDeadlineDraft(message, today);
+        if (explicitDeadline != null) {
+            return explicitDeadline;
+        }
+        String cleaned = cleanFallbackText(message);
+        if (cleaned.isEmpty()) {
+            return null;
+        }
+        String title = ASSIGNMENT_REQUIREMENT.matcher(cleaned).find()
+                ? fallbackAssignmentSubject(cleaned)
+                : null;
+        if (title == null) {
+            title = fallbackEventSubject(cleaned);
+        }
+        if (title == null) {
+            return null;
+        }
+        Deadline deadline = fallbackDeadline(cleaned, today);
+        String safeTitle = title.length() <= 120 ? title : title.substring(0, 117) + "...";
+        return new TaskDraft(
+                safeTitle,
+                deadline == null ? null : deadline.dueOn(),
+                deadline == null ? null : deadline.dueTime());
+    }
+
+    private static TaskDraft fallbackExplicitDeadlineDraft(String message, LocalDate today) {
+        Matcher matcher = FALLBACK_EXPLICIT_DEADLINE.matcher(normalizeWidth(message));
+        while (matcher.find()) {
+            String title = FALLBACK_REMINDER_PREFIX.matcher(
+                    matcher.group("prefix").strip()).replaceFirst("");
+            title = cleanTitle(title);
+            if (title.length() < 2) {
+                continue;
+            }
+            try {
+                Deadline deadline = new Deadline(dayFrom(matcher, today), timeFrom(matcher));
+                return new TaskDraft(
+                        title.length() <= 120 ? title : title.substring(0, 117) + "...",
+                        deadline.dueOn(),
+                        deadline.dueTime());
+            } catch (RuntimeException ignored) {
+                // Continue searching for another valid explicit deadline.
+            }
+        }
+        return null;
+    }
+
+    private static String cleanFallbackText(String message) {
+        String cleaned = normalizeWidth(message).strip();
+        cleaned = FALLBACK_CHAT_PREFIX.matcher(cleaned).replaceFirst("");
+        cleaned = NOTICE_PREFIX.matcher(cleaned).replaceFirst("");
+        return cleaned.strip();
+    }
+
+    private static String fallbackAssignmentSubject(String text) {
+        Matcher matcher = FALLBACK_ASSIGNMENT_SUBJECT.matcher(text);
+        String best = null;
+        int bestScore = Integer.MIN_VALUE;
+        while (matcher.find()) {
+            String candidate = cleanTitle(matcher.group("subject"));
+            if (candidate.isBlank()) {
+                continue;
+            }
+            int score = candidate.length();
+            if (candidate.contains("第")) {
+                score += 50;
+            }
+            if (candidate.indexOf('（') >= 0 || candidate.indexOf('(') >= 0) {
+                score += 20;
+            }
+            if (score > bestScore) {
+                best = candidate;
+                bestScore = score;
+            }
+        }
+        return best;
+    }
+
+    private static String fallbackEventSubject(String text) {
+        Matcher quoted = QUOTED_EVENT_SUBJECT.matcher(text);
+        if (quoted.find()) {
+            return "“" + quoted.group(1).strip() + "”" + quoted.group(2).strip();
+        }
+        Matcher candidateMatcher = EVENT_SUBJECT_NOTICE.matcher(text);
+        if (!candidateMatcher.find()) {
+            return null;
+        }
+        String candidate = candidateMatcher.group(1).strip();
+        for (String marker : List.of(
+                "主办的", "举行的", "举办的", "组织的", "开展的", "召开的", "安排的")) {
+            int markerIndex = candidate.lastIndexOf(marker);
+            if (markerIndex >= 0) {
+                candidate = candidate.substring(markerIndex + marker.length());
+            }
+        }
+        candidate = cleanTitle(candidate);
+        return candidate.isBlank() ? null : candidate;
+    }
+
+    private static Deadline fallbackDeadline(String text, LocalDate today) {
+        Matcher timed = FALLBACK_EVENT_TIME.matcher(text);
+        if (timed.find()) {
+            try {
+                return new Deadline(dayFrom(timed, today), timeFrom(timed));
+            } catch (RuntimeException ignored) {
+                // Continue with a date-only fallback.
+            }
+        }
+        Matcher dated = DEADLINE.matcher(text);
+        while (dated.find()) {
+            try {
+                return new Deadline(dayFrom(dated, today), null);
+            } catch (RuntimeException ignored) {
+                // Skip invalid candidate dates.
+            }
+        }
+        return null;
     }
 
     private static final Pattern EVENT_SUBJECT_PATTERN = Pattern.compile(EVENT_SUBJECT);
@@ -673,6 +934,27 @@ public final class MessageParser {
 
     // ── 标题清理与动作判断 ─────────────────────────────────────────────────
 
+    private static String joinTitleParts(List<String> parts) {
+        StringBuilder joined = new StringBuilder();
+        char previous = 0;
+        for (String part : parts) {
+            String value = stripChars(part == null ? "" : part, TRIM);
+            if (value.isEmpty()) {
+                continue;
+            }
+            char first = value.charAt(0);
+            if (joined.length() > 0
+                    && previous < 128 && first < 128
+                    && Character.isLetterOrDigit(previous)
+                    && Character.isLetterOrDigit(first)) {
+                joined.append(' ');
+            }
+            joined.append(value);
+            previous = value.charAt(value.length() - 1);
+        }
+        return joined.toString();
+    }
+
     private static String cleanTitle(String text) {
         text = stripChars(text, TRIM);
         text = EMPTY_PARENS.matcher(text).replaceAll("");
@@ -681,6 +963,8 @@ public final class MessageParser {
         text = stripChars(text, TRIM);
         text = SALUTATION.matcher(text).replaceAll("");
         text = stripChars(CLEAN_PREFIX.matcher(text).replaceAll(""), TRIM);
+        text = RELATIVE_DEADLINE_PREFIX.matcher(text).replaceFirst("");
+        text = stripChars(text, TRIM);
         Matcher disposal = DISPOSAL_ACTION.matcher(text);
         if (disposal.matches()) {
             return disposal.group(2) + stripChars(disposal.group(1), TRIM) + disposal.group(3);
@@ -709,11 +993,15 @@ public final class MessageParser {
     }
 
     private static boolean isNoticeTask(Phrase phrase, boolean hasContextDeadline) {
-        if (NEGATIVE.matcher(phrase.title()).lookingAt()) {
+        if (NEGATIVE.matcher(phrase.title()).lookingAt()
+                || EVENT_CANCELLED.matcher(phrase.title()).find()) {
             return false;
         }
         if (isAction(phrase.title())
                 || PUBLISHED_ASSIGNMENT.matcher(phrase.title()).matches()) {
+            return true;
+        }
+        if (phrase.dueOn() != null && !phrase.title().isBlank()) {
             return true;
         }
         String name = eventTitle(phrase.title());
@@ -765,6 +1053,21 @@ public final class MessageParser {
     }
 
     // ── 小工具 ─────────────────────────────────────────────────────────────
+
+    private static String normalizeAcademicCalendarText(String text) {
+        if (text == null || text.isEmpty()) {
+            return text == null ? "" : text;
+        }
+        String withoutWeek = ACADEMIC_WEEK_SUFFIX.matcher(text).replaceAll("");
+        Matcher match = WEEKDAY_WITH_PAREN_DATE.matcher(withoutWeek);
+        StringBuilder normalized = new StringBuilder(withoutWeek.length());
+        while (match.find()) {
+            match.appendReplacement(
+                    normalized, Matcher.quoteReplacement(match.group(1).strip()));
+        }
+        match.appendTail(normalized);
+        return normalized.toString();
+    }
 
     private static String normalizeWidth(String text) {
         StringBuilder builder = new StringBuilder(text.length());

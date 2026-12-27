@@ -56,7 +56,6 @@ class MemberThreeIntegrationTest {
                 .withPriority(TaskPriority.HIGH);
 
         assertNotNull(layer.messageParser());
-        assertFalse(service.isDuplicateMessage(MULTI_TASK_NOTICE));
 
         List<TaskDraft> preview = service.preview(MULTI_TASK_NOTICE);
         assertEquals(List.of("提交实验报告", "上传附件", "打印回执"),
@@ -74,7 +73,6 @@ class MemberThreeIntegrationTest {
                 result.getIncomingMessage().getContentHash());
         assertEquals(MULTI_TASK_NOTICE, result.getIncomingMessage().getRawText());
         assertNotNull(result.getIncomingMessage().getId());
-        assertTrue(service.isDuplicateMessage(MULTI_TASK_NOTICE));
 
         Task report = findTask(layer, "提交实验报告");
         assertEquals(LocalDateTime.of(2026, 12, 30, 17, 0), report.getDueAt());
@@ -90,7 +88,7 @@ class MemberThreeIntegrationTest {
     }
 
     @Test
-    void sameMessageWithDifferentLineEndingsOrWhitespaceIsRejected() {
+    void sameMessageIsBlockedOnlyWhileItsTaskStillExists() {
         DataLayer layer = DataLayer.open(tempDirectory.resolve("duplicate-message.db"));
         User user = success(layer.authService().createUser(
                 "member03", "secret123", "三号成员", UserRole.MEMBER));
@@ -101,15 +99,30 @@ class MemberThreeIntegrationTest {
                 .withCourseId(course.getId())
                 .withAssigneeId(user.getId());
 
-        assertTrue(service.importMessage(ONE_TASK_NOTICE, options).isOk());
+        ServiceResult<ImportResult> first =
+                service.importMessage(ONE_TASK_NOTICE, options);
+        assertTrue(first.isOk(), first.getMessage());
         int taskCount = layer.taskService().listTasks().size();
+        Task existing = layer.taskService().listTasks().get(0);
+        success(layer.taskService().completeTask(existing.getId()));
 
         String variant = "  " + ONE_TASK_NOTICE.replace("\n", "\r\n") + "\r\n";
-        ServiceResult<ImportResult> again = service.importMessage(variant, options);
+        ServiceResult<ImportResult> whileTaskExists =
+                service.importMessage(variant, options);
 
-        assertFalse(again.isOk());
-        assertTrue(again.getMessage().contains("已经导入过"));
+        assertFalse(whileTaskExists.isOk());
+        assertTrue(whileTaskExists.getMessage().contains("没有可导入的新任务"));
         assertEquals(taskCount, layer.taskService().listTasks().size());
+
+        success(layer.taskService().deleteTask(existing.getId()));
+        ServiceResult<ImportResult> afterDelete =
+                service.importMessage(variant, options);
+
+        assertTrue(afterDelete.isOk(), afterDelete.getMessage());
+        assertEquals(1, afterDelete.getValue().getCreatedTasks().size());
+        assertEquals(taskCount, layer.taskService().listTasks().size());
+        assertEquals(first.getValue().getIncomingMessage().getId(),
+                afterDelete.getValue().getIncomingMessage().getId());
     }
 
     @Test
@@ -139,7 +152,6 @@ class MemberThreeIntegrationTest {
         assertEquals(1, imported.getValue().getWarnings().size());
         assertTrue(imported.getValue().getWarnings().get(0).contains("提交实验报告"));
         assertEquals(3, layer.taskService().listTasks().size());
-        assertTrue(service.isDuplicateMessage(MULTI_TASK_NOTICE));
     }
 
     @Test
@@ -166,7 +178,6 @@ class MemberThreeIntegrationTest {
         assertFalse(imported.isOk());
         assertTrue(imported.getMessage().contains("没有可导入的新任务"));
         assertEquals(1, layer.taskService().listTasks().size());
-        assertFalse(service.isDuplicateMessage(ONE_TASK_NOTICE));
     }
 
     @Test
@@ -184,7 +195,6 @@ class MemberThreeIntegrationTest {
 
         ServiceResult<ImportResult> automatic = service.importMessage(text, options);
         assertFalse(automatic.isOk());
-        assertFalse(service.isDuplicateMessage(text));
         assertTrue(layer.taskService().listTasks().isEmpty());
 
         ServiceResult<ImportResult> withWarning = service.importDrafts(text, List.of(draft), options);
@@ -200,7 +210,6 @@ class MemberThreeIntegrationTest {
         assertEquals(1, fixed.getValue().getCreatedTasks().size());
         assertEquals(LocalDateTime.of(2026, 12, 31, 17, 0),
                 fixed.getValue().getCreatedTasks().get(0).getDueAt());
-        assertTrue(service.isDuplicateMessage(text));
     }
 
     @Test
@@ -218,14 +227,13 @@ class MemberThreeIntegrationTest {
         assertFalse(invalidAssignee.isOk());
         assertTrue(invalidAssignee.getMessage().contains("任务负责人不存在"));
 
-        assertFalse(service.isDuplicateMessage(ONE_TASK_NOTICE));
         assertTrue(layer.taskService().listTasks().isEmpty());
     }
 
     @Test
     void messageWithoutTasksIsRejected() {
         DataLayer layer = DataLayer.open(tempDirectory.resolve("no-tasks.db"));
-        String text = "温馨提示：说明会周五举行。下周一 18:00。\n谢谢。";
+        String text = "温馨提示：系统维护已经完成。谢谢。";
         NotificationImportService service = layer.notificationImportService();
 
         ServiceResult<ImportResult> imported = service.importMessage(text, ImportOptions.defaults());
@@ -233,7 +241,6 @@ class MemberThreeIntegrationTest {
         assertFalse(imported.isOk());
         assertTrue(imported.getMessage().contains("未识别到可导入的任务"));
         assertTrue(layer.taskService().listTasks().isEmpty());
-        assertFalse(service.isDuplicateMessage(text));
     }
 
     @Test

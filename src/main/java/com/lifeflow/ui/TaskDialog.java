@@ -2,10 +2,10 @@ package com.lifeflow.ui;
 
 import com.lifeflow.DataLayer;
 import com.lifeflow.common.ServiceResult;
-import com.lifeflow.model.Course;
 import com.lifeflow.model.Task;
 import com.lifeflow.model.TaskPriority;
 import com.lifeflow.model.User;
+import com.lifeflow.parser.TaskDraft;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -14,6 +14,7 @@ import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
@@ -34,7 +35,6 @@ import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.time.LocalDateTime;
-import java.util.List;
 
 /**
  * 新建或编辑任务的对话框，所有保存操作都通过 TaskService 完成。
@@ -45,12 +45,11 @@ public final class TaskDialog extends JDialog {
     private final Task existing;
     private final JTextField titleField = new JTextField();
     private final JTextArea descriptionArea = new JTextArea(4, 30);
-    private final JComboBox<UiChoice<Long>> courseCombo = new JComboBox<UiChoice<Long>>();
     private final JComboBox<UiChoice<TaskPriority>> priorityCombo =
             new JComboBox<UiChoice<TaskPriority>>();
     private final JComboBox<UiChoice<Long>> assigneeCombo = new JComboBox<UiChoice<Long>>();
     private final HintTextField dueField =
-            new HintTextField("例如 2026-12-30 17:00，留空表示无截止时间");
+            new HintTextField("直接写 DDL，例如 明天下午5点、周五18:00，可留空");
     private final JLabel errorLabel = new JLabel(" ");
     private final AppButton saveButton = new AppButton("保存", AppButton.Style.PRIMARY);
     private Long savedTaskId;
@@ -91,14 +90,6 @@ public final class TaskDialog extends JDialog {
     }
 
     private void loadOptions() {
-        courseCombo.addItem(new UiChoice<Long>(null, "无关联课程"));
-        List<Course> courses = layer.courseService().listCourses(existing != null);
-        for (Course course : courses) {
-            String label = course.getCode() + "  " + course.getName()
-                    + (course.isActive() ? "" : "（已停用）");
-            courseCombo.addItem(new UiChoice<Long>(course.getId(), label));
-        }
-
         priorityCombo.addItem(new UiChoice<TaskPriority>(TaskPriority.HIGH, "高"));
         priorityCombo.addItem(new UiChoice<TaskPriority>(TaskPriority.MEDIUM, "中"));
         priorityCombo.addItem(new UiChoice<TaskPriority>(TaskPriority.LOW, "低"));
@@ -118,14 +109,12 @@ public final class TaskDialog extends JDialog {
         if (existing == null) {
             titleField.setText("");
             descriptionArea.setText("");
-            selectCourse(null);
             selectPriority(TaskPriority.MEDIUM);
             selectAssignee(currentUser == null ? null : currentUser.getId());
             dueField.setText("");
         } else {
             titleField.setText(existing.getTitle());
             descriptionArea.setText(existing.getDescription());
-            selectCourse(existing.getCourseId());
             selectPriority(existing.getPriority());
             selectAssignee(existing.getAssigneeId());
             dueField.setText(existing.getDueAt() == null
@@ -142,7 +131,6 @@ public final class TaskDialog extends JDialog {
         dueField.setFont(UiTheme.font(Font.PLAIN, 14));
         styleTextInput(titleField);
         styleTextInput(dueField);
-        styleCombo(courseCombo);
         styleCombo(priorityCombo);
         styleCombo(assigneeCombo);
     }
@@ -178,7 +166,7 @@ public final class TaskDialog extends JDialog {
         title.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel subtitle = UiTheme.label(
                 existing == null
-                        ? "填写任务信息，截止时间可以稍后再补充"
+                        ? "填写单条任务信息，DDL 可自由输入；整段通知请使用主界面的“导入通知”"
                         : "修改任务信息后保存，完成状态请在列表中切换",
                 Font.PLAIN, 13, UiTheme.TEXT_MUTED);
         subtitle.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -193,8 +181,7 @@ public final class TaskDialog extends JDialog {
 
         addField(form, row++, "标题", titleField);
         addField(form, row++, "描述", descriptionScroll());
-        addField(form, row++, "截止时间", dueRow());
-        addField(form, row++, "课程", courseCombo);
+        addField(form, row++, "DDL / 截止时间", dueRow());
         addField(form, row++, "优先级", priorityCombo);
         addField(form, row++, "负责人", assigneeCombo);
         root.add(form, BorderLayout.CENTER);
@@ -229,9 +216,7 @@ public final class TaskDialog extends JDialog {
         row.setOpaque(false);
         AppButton quickButton = new AppButton("明天 17:00", AppButton.Style.SECONDARY);
         quickButton.addActionListener(event -> {
-            LocalDateTime tomorrow = LocalDateTime.now().plusDays(1)
-                    .withHour(17).withMinute(0).withSecond(0).withNano(0);
-            dueField.setText(UiSupport.formatDateTime(tomorrow));
+            dueField.setText("明天 17:00");
         });
         row.add(dueField, BorderLayout.CENTER);
         row.add(quickButton, BorderLayout.EAST);
@@ -254,10 +239,6 @@ public final class TaskDialog extends JDialog {
         fieldConstraints.fill = GridBagConstraints.HORIZONTAL;
         fieldConstraints.insets = new Insets(0, 0, 12, 0);
         form.add(field, fieldConstraints);
-    }
-
-    private void selectCourse(Long courseId) {
-        selectLong(courseCombo, courseId);
     }
 
     private void selectAssignee(Long assigneeId) {
@@ -287,23 +268,62 @@ public final class TaskDialog extends JDialog {
     @SuppressWarnings("unchecked")
     private void save(ActionEvent event) {
         errorLabel.setText(" ");
-        String title = titleField.getText() == null ? "" : titleField.getText().trim();
-        if (title.isEmpty()) {
+        String enteredTitle = titleField.getText() == null
+                ? ""
+                : titleField.getText().trim();
+        if (enteredTitle.isEmpty()) {
             showError("任务标题不能为空");
             titleField.requestFocusInWindow();
             return;
         }
 
-        LocalDateTime dueAt;
+        String title = enteredTitle;
+        LocalDateTime dueAt = null;
+        String description = descriptionArea.getText() == null
+                ? ""
+                : descriptionArea.getText().strip();
+        String rawDeadline = dueField.getText() == null
+                ? ""
+                : dueField.getText().strip();
         try {
-            dueAt = UiSupport.parseDeadline(dueField.getText());
-        } catch (IllegalArgumentException exception) {
-            showError(exception.getMessage());
-            dueField.requestFocusInWindow();
+            if (!rawDeadline.isBlank()) {
+                try {
+                    dueAt = UiSupport.parseDeadline(
+                            rawDeadline, layer.messageParser());
+                } catch (IllegalArgumentException exception) {
+                    int choice = JOptionPane.showConfirmDialog(this,
+                            "暂时无法把这个 DDL 识别成具体日期：\n"
+                                    + rawDeadline
+                                    + "\n\n仍要保存吗？\n"
+                                    + "选择“是”后，原文会保存在描述中，"
+                                    + "但不会参与提醒和日期统计。",
+                            "DDL 暂未识别",
+                            JOptionPane.YES_NO_OPTION,
+                            JOptionPane.WARNING_MESSAGE);
+                    if (choice != JOptionPane.YES_OPTION) {
+                        dueField.requestFocusInWindow();
+                        return;
+                    }
+                    description = appendUnparsedDeadline(description, rawDeadline);
+                }
+            } else if (existing == null) {
+                try {
+                    TaskDraft parsed = layer.messageParser().parseTask(enteredTitle);
+                    if (!parsed.needsReview()
+                            && parsed.getTitle() != null
+                            && !parsed.getTitle().isBlank()) {
+                        title = parsed.getTitle();
+                        dueAt = parsed.getDueAt();
+                    }
+                } catch (RuntimeException ignored) {
+                    // A normal title without a recognizable date remains unchanged.
+                }
+            }
+        } catch (RuntimeException exception) {
+            showError("截止时间解析失败：" + exception.getMessage());
             return;
         }
 
-        UiChoice<Long> courseChoice = (UiChoice<Long>) courseCombo.getSelectedItem();
         UiChoice<Long> assigneeChoice = (UiChoice<Long>) assigneeCombo.getSelectedItem();
         UiChoice<TaskPriority> priorityChoice =
                 (UiChoice<TaskPriority>) priorityCombo.getSelectedItem();
@@ -314,10 +334,7 @@ public final class TaskDialog extends JDialog {
         try {
             Task draft = existing == null ? new Task() : copy(existing);
             draft.setTitle(title);
-            draft.setDescription(descriptionArea.getText() == null
-                    ? ""
-                    : descriptionArea.getText().strip());
-            draft.setCourseId(courseChoice == null ? null : courseChoice.value());
+            draft.setDescription(description);
             draft.setDueAt(dueAt);
             draft.setPriority(priority);
             draft.setAssigneeId(assigneeChoice == null ? null : assigneeChoice.value());
@@ -344,6 +361,17 @@ public final class TaskDialog extends JDialog {
 
     private void showError(String message) {
         errorLabel.setText(message == null || message.isBlank() ? "操作失败" : message);
+    }
+
+    private static String appendUnparsedDeadline(String description, String rawDeadline) {
+        String note = "DDL原文：" + rawDeadline;
+        if (description == null || description.isBlank()) {
+            return note;
+        }
+        if (description.contains(note)) {
+            return description;
+        }
+        return description + "\n" + note;
     }
 
     private static Task copy(Task source) {

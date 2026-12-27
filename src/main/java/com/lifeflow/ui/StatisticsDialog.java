@@ -2,7 +2,6 @@ package com.lifeflow.ui;
 
 import com.lifeflow.DataLayer;
 import com.lifeflow.common.ServiceResult;
-import com.lifeflow.model.Course;
 import com.lifeflow.model.Task;
 import com.lifeflow.model.TaskPriority;
 import com.lifeflow.model.User;
@@ -228,25 +227,6 @@ public final class StatisticsDialog extends JDialog {
         for (TaskPriority priority : TaskPriority.values()) {
             model.addRow(new Object[] {"优先级", UiSupport.priorityLabel(priority),
                     statistics.getPriorityCounts().getOrDefault(priority, 0)});
-        }
-
-        List<Course> courses = layer.courseService().listCourses(true);
-        Map<Long, String> courseNames = new HashMap<Long, String>();
-        Set<Long> knownCourseIds = new HashSet<Long>();
-        for (Course course : courses) {
-            courseNames.put(course.getId(), course.getCode() + " · " + course.getName());
-            knownCourseIds.add(course.getId());
-            model.addRow(new Object[] {"课程", courseNames.get(course.getId()),
-                    statistics.getCourseCounts().getOrDefault(course.getId(), 0)});
-        }
-        for (Map.Entry<Long, Integer> entry : statistics.getCourseCounts().entrySet()) {
-            if (!knownCourseIds.contains(entry.getKey())) {
-                model.addRow(new Object[] {"课程", "未知课程（" + entry.getKey() + "）",
-                        entry.getValue()});
-            }
-        }
-        if (statistics.getWithoutCourse() > 0) {
-            model.addRow(new Object[] {"课程", "未关联课程", statistics.getWithoutCourse()});
         }
 
         List<User> users = layer.authService().listUsers();

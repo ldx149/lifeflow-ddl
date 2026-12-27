@@ -8,9 +8,8 @@ import java.util.List;
 /**
  * 一次消息导入成功后的结果。
  *
- * <p>{@code createdTasks} 是本次新写入的任务；{@code warnings} 记录被跳过的重复任务等提示。
- * 即使存在重复任务，只要至少有一条新任务写入成功，来源通知也会被记录到
- * {@code incoming_messages} 中，用于内容去重。</p>
+ * <p>{@code createdTasks} 是本次新写入的任务；{@code warnings} 记录当前仍存在而被跳过的
+ * 未完成任务等提示。只要至少有一条新任务写入成功，就会创建或复用对应的来源通知记录。</p>
  */
 public final class ImportResult {
 

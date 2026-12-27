@@ -25,4 +25,7 @@ public interface TaskRepository {
 
     boolean existsOpenDuplicate(Connection connection, String title, Long courseId,
             String dueAt) throws SQLException;
+
+    boolean existsDuplicate(Connection connection, String title, Long courseId,
+            String dueAt) throws SQLException;
 }
