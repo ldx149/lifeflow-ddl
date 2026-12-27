@@ -30,10 +30,7 @@ import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
-import java.awt.Toolkit;
 import java.awt.Window;
-import java.awt.datatransfer.Clipboard;
-import java.awt.datatransfer.DataFlavor;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
@@ -56,12 +53,6 @@ public final class TaskDialog extends JDialog {
     private final JComboBox<UiChoice<Long>> assigneeCombo = new JComboBox<UiChoice<Long>>();
     private final HintTextField dueField =
             new HintTextField("直接写 DDL，例如 明天下午5点、周五18:00，可留空");
-    private final JTextArea smartPasteArea = new JTextArea(3, 30);
-    private final JLabel smartStatusLabel = new JLabel(" ");
-    private final AppButton pasteAndRecognizeButton =
-            new AppButton("粘贴并识别", AppButton.Style.SECONDARY);
-    private final AppButton recognizeButton =
-            new AppButton("识别这段文字", AppButton.Style.GHOST);
     private final JLabel errorLabel = new JLabel(" ");
     private final AppButton saveButton = new AppButton("保存", AppButton.Style.PRIMARY);
     private Long savedTaskId;
@@ -79,7 +70,7 @@ public final class TaskDialog extends JDialog {
 
         setContentPane(createContent());
         pack();
-        setMinimumSize(new Dimension(700, existing == null ? 680 : 520));
+        setMinimumSize(new Dimension(620, 520));
         setLocationRelativeTo(owner);
         setResizable(false);
         getRootPane().setDefaultButton(saveButton);
@@ -153,12 +144,6 @@ public final class TaskDialog extends JDialog {
         dueField.setFont(UiTheme.font(Font.PLAIN, 14));
         styleTextInput(titleField);
         styleTextInput(dueField);
-        smartPasteArea.setLineWrap(true);
-        smartPasteArea.setWrapStyleWord(true);
-        smartPasteArea.setFont(UiTheme.font(Font.PLAIN, 13));
-        smartPasteArea.setForeground(UiTheme.TEXT);
-        smartPasteArea.setBackground(UiTheme.SURFACE);
-        smartPasteArea.setBorder(UiTheme.padding(6, 6, 6, 6));
         styleCombo(courseCombo);
         styleCombo(priorityCombo);
         styleCombo(assigneeCombo);
@@ -195,26 +180,14 @@ public final class TaskDialog extends JDialog {
         title.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel subtitle = UiTheme.label(
                 existing == null
-                        ? "DDL 不限制固定格式；可粘贴整段通知，能识别的日期会自动填入"
+                        ? "填写单条任务信息，DDL 可自由输入；整段通知请使用主界面的“导入通知”"
                         : "修改任务信息后保存，完成状态请在列表中切换",
                 Font.PLAIN, 13, UiTheme.TEXT_MUTED);
         subtitle.setAlignmentX(Component.LEFT_ALIGNMENT);
         heading.add(title);
         heading.add(Box.createVerticalStrut(6));
         heading.add(subtitle);
-
-        JPanel top = new JPanel();
-        top.setOpaque(false);
-        top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
-        heading.setAlignmentX(Component.LEFT_ALIGNMENT);
-        top.add(heading);
-        if (existing == null) {
-            top.add(Box.createVerticalStrut(14));
-            JPanel smartPanel = createSmartPastePanel();
-            smartPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-            top.add(smartPanel);
-        }
-        root.add(top, BorderLayout.NORTH);
+        root.add(heading, BorderLayout.NORTH);
 
         JPanel form = new JPanel(new GridBagLayout());
         form.setOpaque(false);
@@ -246,41 +219,6 @@ public final class TaskDialog extends JDialog {
         return root;
     }
 
-    private JPanel createSmartPastePanel() {
-        CardPanel panel = new CardPanel(
-                new BorderLayout(0, 8), UiTheme.SURFACE_ALT, UiTheme.BORDER, 14);
-        panel.setBorder(UiTheme.padding(12, 14, 10, 14));
-        panel.add(UiTheme.label("粘贴整段通知，自动识别任务", Font.BOLD, 13, UiTheme.TEXT),
-                BorderLayout.NORTH);
-
-        smartPasteArea.setToolTipText(
-                "可粘贴课程通知、聊天消息或一句话，自动提取标题和截止时间");
-        JScrollPane scroll = new JScrollPane(smartPasteArea);
-        scroll.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER));
-        scroll.getViewport().setBackground(UiTheme.SURFACE);
-        scroll.setPreferredSize(new Dimension(620, 72));
-        panel.add(scroll, BorderLayout.CENTER);
-
-        smartStatusLabel.setFont(UiTheme.font(Font.PLAIN, 11));
-        smartStatusLabel.setForeground(UiTheme.TEXT_MUTED);
-        smartStatusLabel.setText("例如：请于明天下午5点前提交实验报告");
-        pasteAndRecognizeButton.setToolTipText("读取剪贴板整段文字并自动填入下方表单");
-        recognizeButton.setToolTipText("识别上方已经粘贴的文字");
-        pasteAndRecognizeButton.addActionListener(event -> pasteAndRecognize());
-        recognizeButton.addActionListener(event -> recognizeSmartText());
-
-        JPanel footer = new JPanel(new BorderLayout(8, 0));
-        footer.setOpaque(false);
-        footer.add(smartStatusLabel, BorderLayout.CENTER);
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-        actions.setOpaque(false);
-        actions.add(recognizeButton);
-        actions.add(pasteAndRecognizeButton);
-        footer.add(actions, BorderLayout.EAST);
-        panel.add(footer, BorderLayout.SOUTH);
-        return panel;
-    }
-
     private JScrollPane descriptionScroll() {
         JScrollPane scroll = new JScrollPane(descriptionArea);
         scroll.setPreferredSize(new Dimension(420, 96));
@@ -298,103 +236,6 @@ public final class TaskDialog extends JDialog {
         row.add(dueField, BorderLayout.CENTER);
         row.add(quickButton, BorderLayout.EAST);
         return row;
-    }
-
-    private void pasteAndRecognize() {
-        try {
-            Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
-            if (!clipboard.isDataFlavorAvailable(DataFlavor.stringFlavor)) {
-                setSmartStatus("剪贴板中没有可识别的文本。", UiTheme.WARNING);
-                return;
-            }
-            Object data = clipboard.getData(DataFlavor.stringFlavor);
-            String text = data == null ? "" : data.toString();
-            if (text.isBlank()) {
-                setSmartStatus("剪贴板中没有可识别的文本。", UiTheme.WARNING);
-                return;
-            }
-            smartPasteArea.setText(text);
-            smartPasteArea.setCaretPosition(0);
-            recognizeSmartText();
-        } catch (RuntimeException exception) {
-            setSmartStatus("读取剪贴板失败：" + exception.getMessage(), UiTheme.DANGER);
-        } catch (Exception exception) {
-            setSmartStatus("读取剪贴板失败：" + exception.getMessage(), UiTheme.DANGER);
-        }
-    }
-
-    private void recognizeSmartText() {
-        String raw = smartPasteArea.getText();
-        if (raw == null || raw.isBlank()) {
-            setSmartStatus("请先粘贴或输入一段通知文字。", UiTheme.WARNING);
-            smartPasteArea.requestFocusInWindow();
-            return;
-        }
-        try {
-            List<TaskDraft> drafts = layer.messageParser().parseMessage(raw);
-            TaskDraft selected = drafts.isEmpty()
-                    ? layer.messageParser().parseTask(raw)
-                    : drafts.get(0);
-            String recognizedTitle = selected.getTitle();
-            if (recognizedTitle != null && !recognizedTitle.isBlank()) {
-                titleField.setText(recognizedTitle);
-            }
-            LocalDateTime dueAt = selected.getDueAt();
-            dueField.setText(dueAt == null ? "" : UiSupport.formatDateTime(dueAt));
-            descriptionArea.setText(raw.strip());
-            descriptionArea.setCaretPosition(0);
-            Course inferredCourse = autoSelectCourse(raw);
-            String courseNote = inferredCourse == null
-                    ? ""
-                    : "，已关联课程：" + inferredCourse.getName();
-
-            if (selected.needsReview()) {
-                setSmartStatus("已填入基础信息" + courseNote
-                                + "，但还需要核对：" + selected.getWarning(),
-                        UiTheme.WARNING);
-                dueField.requestFocusInWindow();
-            } else if (drafts.size() > 1) {
-                setSmartStatus("识别到 " + drafts.size()
-                        + " 项任务，已填入第一项" + courseNote
-                        + "；批量导入请使用“导入通知”。",
-                        UiTheme.WARNING);
-                saveButton.requestFocusInWindow();
-            } else if (dueAt != null) {
-                setSmartStatus("已提取标题和截止时间" + courseNote
-                        + "，可直接保存。", UiTheme.SUCCESS);
-                saveButton.requestFocusInWindow();
-            } else {
-                setSmartStatus("已提取标题" + courseNote
-                        + "，但没有识别到截止时间。", UiTheme.WARNING);
-                dueField.requestFocusInWindow();
-            }
-        } catch (RuntimeException exception) {
-            setSmartStatus("无法识别：" + exception.getMessage(), UiTheme.DANGER);
-            titleField.requestFocusInWindow();
-        }
-    }
-
-    private void setSmartStatus(String message, java.awt.Color color) {
-        smartStatusLabel.setText(message == null || message.isBlank() ? " " : message);
-        smartStatusLabel.setForeground(color);
-    }
-
-    private Course autoSelectCourse(String raw) {
-        if (selectedCourseId() != null) {
-            return null;
-        }
-        Course matched = UiSupport.inferCourse(
-                raw, layer.courseService().listCourses(false));
-        if (matched != null) {
-            selectCourse(matched.getId());
-        }
-        return matched;
-    }
-
-    @SuppressWarnings("unchecked")
-    private Long selectedCourseId() {
-        Object selected = courseCombo.getSelectedItem();
-        return selected == null ? null : ((UiChoice<Long>) selected).value();
     }
 
     private void addField(JPanel form, int row, String labelText, JComponent field) {
