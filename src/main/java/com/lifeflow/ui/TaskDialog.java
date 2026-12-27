@@ -343,21 +343,29 @@ public final class TaskDialog extends JDialog {
             dueField.setText(dueAt == null ? "" : UiSupport.formatDateTime(dueAt));
             descriptionArea.setText(raw.strip());
             descriptionArea.setCaretPosition(0);
+            Course inferredCourse = autoSelectCourse(raw);
+            String courseNote = inferredCourse == null
+                    ? ""
+                    : "，已关联课程：" + inferredCourse.getName();
 
             if (selected.needsReview()) {
-                setSmartStatus("已填入基础信息，但还需要核对：" + selected.getWarning(),
+                setSmartStatus("已填入基础信息" + courseNote
+                                + "，但还需要核对：" + selected.getWarning(),
                         UiTheme.WARNING);
                 dueField.requestFocusInWindow();
             } else if (drafts.size() > 1) {
                 setSmartStatus("识别到 " + drafts.size()
-                        + " 项任务，已填入第一项；批量导入请使用“导入通知”。",
+                        + " 项任务，已填入第一项" + courseNote
+                        + "；批量导入请使用“导入通知”。",
                         UiTheme.WARNING);
                 saveButton.requestFocusInWindow();
             } else if (dueAt != null) {
-                setSmartStatus("已提取标题和截止时间，可直接保存。", UiTheme.SUCCESS);
+                setSmartStatus("已提取标题和截止时间" + courseNote
+                        + "，可直接保存。", UiTheme.SUCCESS);
                 saveButton.requestFocusInWindow();
             } else {
-                setSmartStatus("已提取标题，但没有识别到截止时间。", UiTheme.WARNING);
+                setSmartStatus("已提取标题" + courseNote
+                        + "，但没有识别到截止时间。", UiTheme.WARNING);
                 dueField.requestFocusInWindow();
             }
         } catch (RuntimeException exception) {
@@ -369,6 +377,24 @@ public final class TaskDialog extends JDialog {
     private void setSmartStatus(String message, java.awt.Color color) {
         smartStatusLabel.setText(message == null || message.isBlank() ? " " : message);
         smartStatusLabel.setForeground(color);
+    }
+
+    private Course autoSelectCourse(String raw) {
+        if (selectedCourseId() != null) {
+            return null;
+        }
+        Course matched = UiSupport.inferCourse(
+                raw, layer.courseService().listCourses(false));
+        if (matched != null) {
+            selectCourse(matched.getId());
+        }
+        return matched;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Long selectedCourseId() {
+        Object selected = courseCombo.getSelectedItem();
+        return selected == null ? null : ((UiChoice<Long>) selected).value();
     }
 
     private void addField(JPanel form, int row, String labelText, JComponent field) {

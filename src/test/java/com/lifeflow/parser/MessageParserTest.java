@@ -172,6 +172,29 @@ class MessageParserTest {
     }
 
     @Test
+    void noticeFallsBackToAMeaningfulEventWithDateAndStartTime() {
+        List<TaskDraft> tasks = drafts(
+                "广州新华学院与中山大学联合主办的“艺心向党 乐润初心”交流音乐会"
+                        + "将于12月25日（周五）19:30—21:00在珠海校区音乐厅举行。"
+                        + "两校师生同台献艺，欢迎各位同学前往观看。");
+
+        assertEquals(List.of(task(
+                "“艺心向党 乐润初心”交流音乐会",
+                LocalDate.of(2026, 12, 25),
+                LocalTime.of(19, 30))), tasks);
+    }
+
+    @Test
+    void noticeKeepsTheAssignmentSubjectAndDropsFragmentedInstructions() {
+        List<TaskDraft> tasks = drafts(
+                "@所有人各位同学们好，理论课的第六次作业（查找与排序）如上。"
+                        + "同学们自行查看文件完成并提交\n\n"
+                        + "作业提交链接为：https://send2me.cn/example-link");
+
+        assertEquals(List.of(task("理论课的第六次作业（查找与排序）")), tasks);
+    }
+
+    @Test
     void noticeSplitsThreeJoinedActionsAndKeepsLeadingDeadline() {
         List<TaskDraft> tasks = drafts("请于明天下午五点前提交报告，并上传附件并填写表格。");
         assertEquals(List.of(

@@ -166,7 +166,7 @@ public final class NotificationImportDialog extends JDialog {
     }
 
     private void loadOptions() {
-        courseCombo.addItem(new UiChoice<Long>(null, "不关联课程"));
+        courseCombo.addItem(new UiChoice<Long>(null, "自动识别（识别不到则不关联）"));
         for (Course course : layer.courseService().listCourses(false)) {
             courseCombo.addItem(new UiChoice<Long>(
                     course.getId(), course.getCode() + " · " + course.getName()));
@@ -186,7 +186,7 @@ public final class NotificationImportDialog extends JDialog {
                 : null;
         selectLong(assigneeCombo, currentUserId);
         selectPriority(priorityCombo, TaskPriority.MEDIUM);
-        styleCombo(courseCombo, 220);
+        styleCombo(courseCombo, 280);
         styleCombo(assigneeCombo, 190);
         styleCombo(priorityCombo, 90);
     }
@@ -275,7 +275,7 @@ public final class NotificationImportDialog extends JDialog {
     private JPanel createOptionsRow() {
         JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         row.setOpaque(false);
-        row.add(UiTheme.label("默认课程", Font.BOLD, 12, UiTheme.TEXT));
+        row.add(UiTheme.label("课程", Font.BOLD, 12, UiTheme.TEXT));
         row.add(courseCombo);
         row.add(UiTheme.label("默认负责人", Font.BOLD, 12, UiTheme.TEXT));
         row.add(assigneeCombo);
@@ -485,6 +485,10 @@ public final class NotificationImportDialog extends JDialog {
                 showMessage("未识别到可导入的任务，请检查通知内容。", UiTheme.DANGER);
                 return;
             }
+            Course inferredCourse = autoSelectCourse(raw);
+            String courseNote = inferredCourse == null
+                    ? ""
+                    : "；已自动关联课程：" + inferredCourse.getName();
             long reviewCount = drafts.stream().filter(TaskDraft::needsReview).count();
             if (reviewCount > 0) {
                 showMessage("解析到 " + drafts.size() + " 条草稿，其中 "
@@ -492,7 +496,8 @@ public final class NotificationImportDialog extends JDialog {
                         UiTheme.WARNING);
             } else {
                 showMessage("解析到 " + drafts.size()
-                        + " 条草稿，均无需核对，可直接确认导入。", UiTheme.SUCCESS);
+                        + " 条草稿，均无需核对，可直接确认导入"
+                        + courseNote + "。", UiTheme.SUCCESS);
             }
             if (draftModel.getRowCount() > 0) {
                 int selectRow = 0;
@@ -620,6 +625,18 @@ public final class NotificationImportDialog extends JDialog {
             }
         }
         return drafts;
+    }
+
+    private Course autoSelectCourse(String raw) {
+        if (selectedValue(courseCombo) != null) {
+            return null;
+        }
+        Course matched = UiSupport.inferCourse(
+                raw, layer.courseService().listCourses(false));
+        if (matched != null) {
+            selectLong(courseCombo, matched.getId());
+        }
+        return matched;
     }
 
     private void selectDraftRow(int row) {
