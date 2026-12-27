@@ -196,6 +196,14 @@ public final class MessageParser {
     private static final Pattern ASSIGNMENT_REQUIREMENT = Pattern.compile(
             "(?:如上|如下|完成|提交|上传|填写|上交|查看文件|自行查看|"
                     + "截止|链接为|要求)", FLAGS);
+    private static final Pattern FALLBACK_REMINDER_PREFIX = Pattern.compile(
+            "^(?:提醒|提示|注意事项?|请大家注意)\\s*[:：]?\\s*", FLAGS);
+    private static final Pattern FALLBACK_EXPLICIT_DEADLINE = Pattern.compile(
+            "(?<prefix>[^\\r\\n。！？!?；;]{1,100}?)\\s*"
+                    + "(?<tag>" + TAG + ")\\s*"
+                    + "(?:(?:为|是|到|至|定在|[:：])\\s*)?"
+                    + DEADLINE.pattern(),
+            CI);
 
     private static final String DIGITS = "〇一二三四五六七八九";
     private static final Map<String, Integer> RELATIVE_DAYS = Map.ofEntries(
@@ -616,6 +624,10 @@ public final class MessageParser {
     }
 
     private static TaskDraft fallbackNoticeDraft(String message, LocalDate today) {
+        TaskDraft explicitDeadline = fallbackExplicitDeadlineDraft(message, today);
+        if (explicitDeadline != null) {
+            return explicitDeadline;
+        }
         String cleaned = cleanFallbackText(message);
         if (cleaned.isEmpty()) {
             return null;
@@ -635,6 +647,28 @@ public final class MessageParser {
                 safeTitle,
                 deadline == null ? null : deadline.dueOn(),
                 deadline == null ? null : deadline.dueTime());
+    }
+
+    private static TaskDraft fallbackExplicitDeadlineDraft(String message, LocalDate today) {
+        Matcher matcher = FALLBACK_EXPLICIT_DEADLINE.matcher(normalizeWidth(message));
+        while (matcher.find()) {
+            String title = FALLBACK_REMINDER_PREFIX.matcher(
+                    matcher.group("prefix").strip()).replaceFirst("");
+            title = cleanTitle(title);
+            if (title.length() < 2) {
+                continue;
+            }
+            try {
+                Deadline deadline = new Deadline(dayFrom(matcher, today), timeFrom(matcher));
+                return new TaskDraft(
+                        title.length() <= 120 ? title : title.substring(0, 117) + "...",
+                        deadline.dueOn(),
+                        deadline.dueTime());
+            } catch (RuntimeException ignored) {
+                // Continue searching for another valid explicit deadline.
+            }
+        }
+        return null;
     }
 
     private static String cleanFallbackText(String message) {

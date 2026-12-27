@@ -195,6 +195,19 @@ class MessageParserTest {
     }
 
     @Test
+    void explicitLabeledDeadlineUsesTheLeadingSubjectAsTheTaskTitle() {
+        List<TaskDraft> tasks = drafts(
+                "提醒：2027年度大创项目申报DDL为12月28日14:00，"
+                        + "请大家及时登录系统完成填报。\n\n"
+                        + "表格中有不少老师陆续更新了课题，鼓励大家积极揭榜。");
+
+        assertEquals(List.of(task(
+                "2027年度大创项目申报",
+                LocalDate.of(2026, 12, 28),
+                LocalTime.of(14, 0))), tasks);
+    }
+
+    @Test
     void noticeSplitsThreeJoinedActionsAndKeepsLeadingDeadline() {
         List<TaskDraft> tasks = drafts("请于明天下午五点前提交报告，并上传附件并填写表格。");
         assertEquals(List.of(
