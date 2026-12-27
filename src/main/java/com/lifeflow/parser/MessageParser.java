@@ -196,15 +196,6 @@ public final class MessageParser {
                     + "|@[^\\s，,。！？!?；;]{1,20}\\s+)?"
                     + "(?:(?:各位)?(?:同学们|同学|大家)(?:好)?"
                     + "[\\s，,、:：！!。]*)?", FLAGS);
-    private static final Pattern STRUCTURED_FIELD = Pattern.compile(
-            "(?m)^\\s*(?<label>[\\u4e00-\\u9fffA-Za-z]{2,10})"
-                    + "\\s*[:：]\\s*(?<value>[^\\r\\n]+?)\\s*$",
-            FLAGS);
-    private static final Set<String> STRUCTURED_TASK_LABELS = Set.of(
-            "工作内容", "工作任务", "任务内容", "活动内容", "主要任务",
-            "工作职责", "服务内容", "实践内容", "志愿工作");
-    private static final Set<String> STRUCTURED_NAME_LABELS = Set.of(
-            "活动名称", "项目名称", "任务名称", "活动主题", "项目主题");
     private static final Pattern ASSIGNMENT_ENDING = Pattern.compile(
             "(?:如上|如下|见群|见附件|请查看|自行查看).*$", FLAGS);
     private static final Pattern ASSIGNMENT_REQUIREMENT = Pattern.compile(
@@ -218,6 +209,64 @@ public final class MessageParser {
                     + "(?:(?:为|是|到|至|定在|[:：])\\s*)?"
                     + DEADLINE.pattern(),
             CI);
+    private static final Pattern REGISTRATION_ACTIVITY = Pattern.compile(
+            "[“\"](?<name>[^”\"\\r\\n]{2,40})[”\"]\\s*"
+                    + "(?<type>(?:社会实践|志愿服务|主题|系列)?(?:活动|项目|计划|比赛))",
+            FLAGS);
+    private static final Pattern REGISTRATION_DEADLINE = Pattern.compile(
+            "(?:报名|申报|参与)\\s*截止(?:日期|时间)?\\s*"
+                    + "(?:为|是|到|至|[:：])?\\s*"
+                    + "(?<registrationDeadline>" + DEADLINE.pattern() + ")",
+            FLAGS);
+    private static final Pattern WEB_LINK = Pattern.compile(
+            "https?://[^\\s<>\"，,。；;）)\\]】]+", CI);
+    private static final String TASK_FIELD_LABEL =
+            "(?:工作内容|服务内容|志愿工作内容|活动内容|任务内容|作业内容|"
+                    + "实验内容|实践内容|待办事项|办理事项|提交内容|需要完成|"
+                    + "工作事项|主要任务|服务事项)";
+    private static final Pattern TASK_FIELD = Pattern.compile(
+            "^(?:" + TASK_FIELD_LABEL + ")$", FLAGS);
+    private static final Pattern DEADLINE_FIELD = Pattern.compile(
+            "^(?:(?:报名|申报|提交|上传|作业|任务|活动|最终)?"
+                    + "截止(?:日期|时间)?|DDL|deadline)$",
+            CI);
+    private static final Pattern EVENT_TIME_FIELD = Pattern.compile(
+            "^(?:活动时间|工作时间|服务时间|活动日期|工作日期|服务日期|"
+                    + "举行时间|开始时间|会议时间|考试时间|答辩时间|比赛时间|集合时间)$",
+            FLAGS);
+    private static final Pattern STRUCTURED_FIELD_LINE = Pattern.compile(
+            "(?m)^\\s*([^:\\r\\n]{2,18})\\s*[:：]\\s*([^\\r\\n]+?)\\s*$",
+            FLAGS);
+    private static final Pattern RELATIVE_DATE_NOTE = Pattern.compile(
+            "[（(](?:今天|今日|明天|明日|后天|大后天|"
+                    + "(?:本|这|下)?(?:周|星期|礼拜)[一二三四五六日天])[）)]",
+            FLAGS);
+    private static final Pattern TIME_RANGE = Pattern.compile(
+            "([0-9]{1,2}:[0-9]{2})\\s*[-~～–至到]\\s*[0-9]{1,2}:[0-9]{2}",
+            FLAGS);
+    private static final Pattern QUOTED_EVENT_TITLE = Pattern.compile(
+            "[「『“\"](?<name>[^」』”\"\\r\\n]{2,40})[」』”\"]\\s*"
+                    + "(?<detail>[^\\r\\n，,。！!？?]{1,35}?"
+                    + "(?:活动|比赛|讲座|会议|培训|演出|实践|项目|晚会|典礼|展览))",
+            FLAGS);
+    private static final Pattern EVENT_SIGNUP = Pattern.compile(
+            "报名入口|立即报名|报名链接|扫码报名|报名方式|参与报名|活动报名",
+            FLAGS);
+    private static final Pattern EVENT_NAME_FIELD = Pattern.compile(
+            "^(?:活动名称|活动主题|讲座主题|比赛名称|项目名称)$", FLAGS);
+    private static final Pattern SENTENCE_BREAK = Pattern.compile(
+            "\\r?\\n|(?<=[。！？!?])", FLAGS);
+    private static final Pattern DEADLINE_MARKER = Pattern.compile(TAG, CI);
+    private static final Pattern REFERENTIAL_DEADLINE = Pattern.compile(
+            "(?:平台|系统|网站|课程|作业|任务|实验|活动)"
+                    + "(?:上|内|中)?(?:统一|最终)?\\s*截止",
+            FLAGS);
+    private static final Pattern ACTION_IN_SENTENCE = Pattern.compile(
+            "(?:提交|上交|交付|补交|递交|填报|填写|报名|登记|注册|预约|"
+                    + "完成|做|写|撰写|整理|制作|修改|复习|阅读|准备|上传|"
+                    + "下载|发送|转发|打印|扫描|签字|领取|参加|联系|缴纳|缴费|"
+                    + "购买|预订|携带|检查|更新|办理|处理|安装|测试|部署|备份)",
+            FLAGS);
     private static final Pattern ACADEMIC_WEEK_SUFFIX = Pattern.compile(
             "(?:第)?(?:" + NUMBER + ")周\\s*(?=(?:周|星期|礼拜)[一二三四五六日天])",
             FLAGS);
@@ -337,9 +386,21 @@ public final class MessageParser {
         // 单独一行的时间戳可能只是聊天消息的时间元数据，先去掉。
         String text = normalizeAcademicCalendarText(
                 CHAT_TIMESTAMP.matcher(normalizeWidth(message)).replaceAll(""));
-        TaskDraft structured = structuredNoticeDraft(text, day);
-        if (structured != null) {
-            return List.of(structured);
+        List<TaskDraft> registration = registrationNoticeDraft(text, day);
+        if (!registration.isEmpty()) {
+            return registration;
+        }
+        List<TaskDraft> structured = structuredNoticeDraft(text, day);
+        if (!structured.isEmpty()) {
+            return structured;
+        }
+        List<TaskDraft> event = eventAnnouncementDraft(text, day);
+        if (!event.isEmpty()) {
+            return event;
+        }
+        List<TaskDraft> deadlineReference = explicitDeadlineReferenceDraft(text, day);
+        if (!deadlineReference.isEmpty()) {
+            return deadlineReference;
         }
         List<Phrase> drafts = resolveNoticeParts(noticeParts(text, day));
         List<TaskDraft> tasks = new ArrayList<>(drafts.size());
@@ -356,6 +417,313 @@ public final class MessageParser {
             }
         }
         return tasks;
+    }
+
+    private static List<TaskDraft> registrationNoticeDraft(String text, LocalDate today) {
+        Matcher deadlineMatcher = REGISTRATION_DEADLINE.matcher(text);
+        if (!deadlineMatcher.find()) {
+            return List.of();
+        }
+        Matcher activityMatcher = REGISTRATION_ACTIVITY.matcher(text);
+        if (!activityMatcher.find()) {
+            return List.of();
+        }
+        Phrase deadline = phrase(
+                deadlineMatcher.group("registrationDeadline"), today, true, true);
+        if (deadline.dueOn() == null || !deadline.issue().isEmpty()) {
+            return List.of();
+        }
+
+        String name = stripChars(activityMatcher.group("name"), TRIM + "“”\"").strip();
+        String type = activityMatcher.group("type").strip();
+        if (name.isEmpty() || type.isEmpty()) {
+            return List.of();
+        }
+
+        String title = "报名“" + name + "”" + type;
+        String description = "";
+        Matcher linkMatcher = WEB_LINK.matcher(text);
+        if (linkMatcher.find()) {
+            description = "报名链接：" + linkMatcher.group();
+        }
+        TaskDraft draft = new TaskDraft(title, deadline.dueOn(), deadline.dueTime());
+        draft.setDescription(description);
+        return List.of(draft);
+    }
+
+    private static List<TaskDraft> structuredNoticeDraft(String text, LocalDate today) {
+        List<Field> fields = structuredFields(text);
+        List<Field> taskFields = fields.stream()
+                .filter(field -> TASK_FIELD.matcher(field.label()).matches())
+                .toList();
+        if (taskFields.isEmpty()) {
+            return List.of();
+        }
+
+        Phrase deadline = structuredNoticeDeadline(fields, text, today);
+        String description = structuredNoticeDescription(fields, text);
+        List<TaskDraft> drafts = new ArrayList<TaskDraft>();
+        for (Field field : taskFields) {
+            for (String title : splitStructuredTasks(field.value())) {
+                TaskDraft draft = new TaskDraft(
+                        title,
+                        deadline == null ? null : deadline.dueOn(),
+                        deadline == null ? null : deadline.dueTime());
+                draft.setDescription(description);
+                drafts.add(draft);
+            }
+        }
+        return List.copyOf(drafts);
+    }
+
+    private static List<Field> structuredFields(String text) {
+        List<Field> fields = new ArrayList<Field>();
+        Matcher matcher = STRUCTURED_FIELD_LINE.matcher(text);
+        while (matcher.find()) {
+            String label = matcher.group(1).strip()
+                    .replaceAll("[（(][^）)]*[）)]", "")
+                    .replaceAll("^[^\\p{L}\\p{N}]+", "")
+                    .replaceAll("\\s+", "");
+            String value = stripLineContinuation(matcher.group(2));
+            if (!label.isEmpty() && !value.isEmpty()) {
+                fields.add(new Field(label, value));
+            }
+        }
+        return fields;
+    }
+
+    private static List<TaskDraft> eventAnnouncementDraft(
+            String text, LocalDate today) {
+        if (!EVENT_SIGNUP.matcher(text).find()
+                || !WEB_LINK.matcher(text).find()) {
+            return List.of();
+        }
+        List<Field> fields = structuredFields(text);
+        Phrase eventTime = null;
+        for (Field field : fields) {
+            if (EVENT_TIME_FIELD.matcher(field.label()).matches()) {
+                eventTime = parseStructuredDeadline(field.value(), today);
+                if (eventTime != null) {
+                    break;
+                }
+            }
+        }
+        if (eventTime == null) {
+            return List.of();
+        }
+        String eventTitle = eventTitle(text, fields);
+        if (eventTitle == null) {
+            return List.of();
+        }
+
+        TaskDraft draft = new TaskDraft(
+                "报名" + eventTitle,
+                eventTime.dueOn(),
+                eventTime.dueTime());
+        draft.setDescription(structuredNoticeDescription(fields, text));
+        return List.of(draft);
+    }
+
+    private static String eventTitle(String text, List<Field> fields) {
+        for (Field field : fields) {
+            if (EVENT_NAME_FIELD.matcher(field.label()).matches()) {
+                String title = stripChars(field.value(), TRIM + "「」『』“”\"").strip();
+                if (!title.isEmpty()) {
+                    return "「" + title + "」";
+                }
+            }
+        }
+        Matcher matcher = QUOTED_EVENT_TITLE.matcher(text);
+        if (matcher.find()) {
+            String name = stripLineContinuation(matcher.group("name"));
+            String detail = stripLineContinuation(matcher.group("detail"));
+            if (!name.isEmpty() && !detail.isEmpty()) {
+                return "「" + name + "」" + detail;
+            }
+        }
+        return null;
+    }
+
+    private static List<TaskDraft> explicitDeadlineReferenceDraft(
+            String text, LocalDate today) {
+        List<String> sentences = new ArrayList<String>();
+        for (String raw : SENTENCE_BREAK.split(text)) {
+            String sentence = stripLineContinuation(raw);
+            if (!sentence.isEmpty()) {
+                sentences.add(sentence);
+            }
+        }
+
+        for (int index = 0; index < sentences.size(); index++) {
+            String deadlineSentence = sentences.get(index);
+            if (!REFERENTIAL_DEADLINE.matcher(deadlineSentence).find()) {
+                continue;
+            }
+            Matcher marker = DEADLINE_MARKER.matcher(deadlineSentence);
+            if (!marker.find()) {
+                continue;
+            }
+            int markerStart = marker.start();
+            Matcher sameSentenceAction =
+                    ACTION_IN_SENTENCE.matcher(deadlineSentence);
+            boolean actionBeforeMarker = false;
+            while (sameSentenceAction.find()) {
+                if (sameSentenceAction.start() < markerStart) {
+                    actionBeforeMarker = true;
+                    break;
+                }
+            }
+            if (actionBeforeMarker) {
+                continue;
+            }
+
+            Phrase deadline = deadlineFromReferenceSentence(deadlineSentence, today);
+            if (deadline == null) {
+                continue;
+            }
+            for (int previousIndex = index - 1; previousIndex >= 0; previousIndex--) {
+                String actionSentence = sentences.get(previousIndex);
+                String title = actionTitleFromSentence(actionSentence);
+                if (title == null) {
+                    continue;
+                }
+                StringBuilder description = new StringBuilder();
+                Matcher link = WEB_LINK.matcher(actionSentence);
+                if (link.find()) {
+                    description.append("相关链接：").append(link.group());
+                }
+                if (!description.isEmpty()) {
+                    description.append('\n');
+                }
+                description.append(deadlineSentence);
+                TaskDraft draft = new TaskDraft(
+                        title, deadline.dueOn(), deadline.dueTime());
+                draft.setDescription(description.toString());
+                return List.of(draft);
+            }
+        }
+        return List.of();
+    }
+
+    private static Phrase deadlineFromReferenceSentence(
+            String sentence, LocalDate today) {
+        Matcher marker = DEADLINE_MARKER.matcher(sentence);
+        if (!marker.find()) {
+            return null;
+        }
+        String deadlineText = sentence.substring(marker.start());
+        Phrase parsed = phrase(deadlineText, today, true, true);
+        if (!parsed.issue().isEmpty() || parsed.dueOn() == null) {
+            return null;
+        }
+        if (parsed.dueTime() != null) {
+            return parsed;
+        }
+        Matcher clock = CLOCK_ONLY.matcher(deadlineText);
+        while (clock.find()) {
+            Phrase withTime = phrase(
+                    parsed.dueOn() + " " + clock.group(), today, true, true);
+            if (withTime.issue().isEmpty()
+                    && parsed.dueOn().equals(withTime.dueOn())
+                    && withTime.dueTime() != null) {
+                return withTime;
+            }
+        }
+        return parsed;
+    }
+
+    private static String actionTitleFromSentence(String sentence) {
+        Matcher action = ACTION_IN_SENTENCE.matcher(sentence);
+        if (!action.find()) {
+            return null;
+        }
+        String title = sentence.substring(action.start());
+        title = WEB_LINK.matcher(title).replaceAll("");
+        title = title.replaceAll("[（(]\\s*[）)]", "");
+        title = cleanTitle(title);
+        title = stripChars(title, TRIM).strip();
+        if (title.isEmpty() || title.length() > 120) {
+            return null;
+        }
+        return title;
+    }
+
+    private static Phrase structuredNoticeDeadline(
+            List<Field> fields, String text, LocalDate today) {
+        for (Field field : fields) {
+            if (DEADLINE_FIELD.matcher(field.label()).matches()) {
+                Phrase parsed = parseStructuredDeadline(field.value(), today);
+                if (parsed != null) {
+                    return parsed;
+                }
+            }
+        }
+        for (Field field : fields) {
+            if (EVENT_TIME_FIELD.matcher(field.label()).matches()) {
+                Phrase parsed = parseStructuredDeadline(field.value(), today);
+                if (parsed != null) {
+                    return parsed;
+                }
+            }
+        }
+
+        Set<Deadline> deadlines = new LinkedHashSet<Deadline>();
+        Matcher matches = DEADLINE.matcher(text);
+        while (matches.find()) {
+            Phrase parsed = phrase(matches.group(), today, true, true);
+            if (parsed.issue().isEmpty() && parsed.dueOn() != null) {
+                deadlines.add(new Deadline(parsed.dueOn(), parsed.dueTime()));
+            }
+        }
+        if (deadlines.size() != 1) {
+            return null;
+        }
+        Deadline deadline = deadlines.iterator().next();
+        return new Phrase("", deadline.dueOn(), deadline.dueTime(), "", "");
+    }
+
+    private static Phrase parseStructuredDeadline(String value, LocalDate today) {
+        String expression = stripLineContinuation(value);
+        expression = RELATIVE_DATE_NOTE.matcher(expression).replaceAll("");
+        expression = TIME_RANGE.matcher(expression).replaceAll("$1");
+        Phrase parsed = phrase(expression, today, true, true);
+        return parsed.issue().isEmpty() && parsed.dueOn() != null ? parsed : null;
+    }
+
+    private static String structuredNoticeDescription(List<Field> fields, String text) {
+        List<String> details = new ArrayList<String>();
+        for (Field field : fields) {
+            if (!TASK_FIELD.matcher(field.label()).matches()) {
+                details.add(field.label() + "：" + field.value());
+            }
+        }
+        Matcher link = WEB_LINK.matcher(text);
+        if (link.find() && details.stream().noneMatch(line -> line.contains(link.group()))) {
+            details.add("链接：" + link.group());
+        }
+        return String.join("\n", details);
+    }
+
+    private static List<String> splitStructuredTasks(String value) {
+        List<String> titles = new ArrayList<String>();
+        for (String raw : stripLineContinuation(value).split("[；;]")) {
+            String title = BULLET.matcher(raw.strip()).replaceFirst("");
+            title = stripChars(title, TRIM).strip();
+            if (title.isEmpty() || title.length() > 120
+                    || title.matches("(?:无|暂无|没有|待定|见附件|详见.*)")) {
+                continue;
+            }
+            titles.add(title);
+        }
+        return titles;
+    }
+
+    private static String stripLineContinuation(String value) {
+        String cleaned = value == null ? "" : value.strip();
+        while (cleaned.endsWith("\\")) {
+            cleaned = cleaned.substring(0, cleaned.length() - 1).strip();
+        }
+        return cleaned;
     }
 
     private LocalDate resolveToday() {
@@ -665,37 +1033,6 @@ public final class MessageParser {
             }
         }
         return title.matches("(?:注意按时|按时完成|请按时|互相转告|有?通知)");
-    }
-
-    private static TaskDraft structuredNoticeDraft(String text, LocalDate today) {
-        Matcher matcher = STRUCTURED_FIELD.matcher(text);
-        String taskValue = null;
-        String nameValue = null;
-        while (matcher.find()) {
-            String label = normalizeWidth(matcher.group("label")).replaceAll("\\s+", "");
-            String value = matcher.group("value").strip();
-            if (value.isEmpty()) {
-                continue;
-            }
-            if (taskValue == null && STRUCTURED_TASK_LABELS.contains(label)) {
-                taskValue = value;
-            } else if (nameValue == null && STRUCTURED_NAME_LABELS.contains(label)) {
-                nameValue = value;
-            }
-        }
-        String selected = taskValue != null ? taskValue : nameValue;
-        if (selected == null) {
-            return null;
-        }
-        String title = cleanTitle(selected);
-        if (title.isBlank()) {
-            return null;
-        }
-        Deadline deadline = fallbackDeadline(text, today);
-        return new TaskDraft(
-                title.length() <= 120 ? title : title.substring(0, 117) + "...",
-                deadline == null ? null : deadline.dueOn(),
-                deadline == null ? null : deadline.dueTime());
     }
 
     private static TaskDraft fallbackNoticeDraft(String message, LocalDate today) {
@@ -1120,6 +1457,9 @@ public final class MessageParser {
     }
 
     private record Span(int start, int end) {
+    }
+
+    private record Field(String label, String value) {
     }
 
     private record Part(String raw, Phrase phrase) {

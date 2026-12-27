@@ -36,8 +36,12 @@ public final class AuthService {
                     passwordHasher.hash(password),
                     displayName.trim(),
                     role == null ? UserRole.MEMBER : role);
-            long id = database.inTransaction(
-                    connection -> userRepository.insert(connection, user));
+            long id = database.inTransaction(connection -> {
+                if (userRepository.findByUsername(connection, user.getUsername()).isPresent()) {
+                    throw new ValidationException("用户名已存在");
+                }
+                return userRepository.insert(connection, user);
+            });
             user.setId(id);
             return ServiceResult.success(user);
         } catch (RuntimeException exception) {
@@ -57,6 +61,27 @@ public final class AuthService {
             if (!user.isActive()
                     || !passwordHasher.verify(password, user.getPasswordHash())) {
                 throw new AuthenticationException("用户名或密码错误");
+            }
+            return ServiceResult.success(user);
+        } catch (RuntimeException exception) {
+            return ServiceResult.failure(exception.getMessage());
+        }
+    }
+
+    /**
+     * 本地免密登录：只校验账号存在且启用，不验证密码。
+     */
+    public ServiceResult<User> loginWithoutPassword(String username) {
+        try {
+            if (username == null || username.isBlank()) {
+                throw new AuthenticationException("请选择或输入用户名");
+            }
+            User user = database.inTransaction(connection ->
+                    userRepository.findByUsername(connection, username.trim())
+                            .orElseThrow(() ->
+                                    new AuthenticationException("本地账号不存在")));
+            if (!user.isActive()) {
+                throw new AuthenticationException("该账号已停用");
             }
             return ServiceResult.success(user);
         } catch (RuntimeException exception) {

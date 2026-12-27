@@ -6,6 +6,8 @@ import com.lifeflow.reminder.ReminderNotifier;
 
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
+import java.awt.KeyboardFocusManager;
+import java.awt.Window;
 import java.util.List;
 import java.util.Objects;
 
@@ -29,10 +31,24 @@ public final class SwingReminderNotifier implements ReminderNotifier {
             return;
         }
         SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(
-                null,
+                activeWindow(),
                 formatMessage(snapshot),
                 "任务提醒",
                 JOptionPane.INFORMATION_MESSAGE));
+    }
+
+    private static Window activeWindow() {
+        Window active = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+                .getActiveWindow();
+        if (active != null && active.isShowing()) {
+            return active;
+        }
+        for (Window window : Window.getWindows()) {
+            if (window.isShowing() && window.isActive()) {
+                return window;
+            }
+        }
+        return null;
     }
 
     /**

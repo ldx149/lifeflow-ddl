@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -195,7 +196,7 @@ class MessageParserTest {
     }
 
     @Test
-    void structuredNoticeUsesWorkContentAndIgnoresContactMetadata() {
+    void structuredNoticeUsesWorkContentAndKeepsMetadataInDescription() {
         List<TaskDraft> tasks = drafts(
                 "工作地点：教学大楼F309\n"
                         + "工作内容：清点并分发寒招物资\n"
@@ -203,7 +204,14 @@ class MessageParserTest {
                         + "志愿者保障：志愿时\n"
                         + "报名方式：私信负责人郑淇雯，联系电话13422384201");
 
-        assertEquals(List.of(task("清点并分发寒招物资")), tasks);
+        assertEquals(1, tasks.size());
+        TaskDraft draft = tasks.get(0);
+        assertEquals("清点并分发寒招物资", draft.getTitle());
+        assertNull(draft.getDueOn());
+        assertNull(draft.getDueTime());
+        assertTrue(draft.getDescription().contains("教学大楼F309"));
+        assertTrue(draft.getDescription().contains("志愿者人数：7人"));
+        assertTrue(draft.getDescription().contains("联系电话13422384201"));
     }
 
     @Test
@@ -217,6 +225,132 @@ class MessageParserTest {
                 "2027年度大创项目申报",
                 LocalDate.of(2026, 12, 28),
                 LocalTime.of(14, 0))), tasks);
+    }
+
+    @Test
+    void separatePlatformDeadlineBindsToThePreviousActionAndIgnoresNoMakeupText() {
+        List<TaskDraft> tasks = drafts(
+                "@所有人《新时代明德大学英语综合教程2》为课后在线自主学习教材，"
+                        + "需在课后完成教材教学平台iSmart上1-8单元的练习"
+                        + "（https://www.ismartlearning.cn/）。"
+                        + "平台截止时间为第16周周日（2026年12月27日）的23:59，不设补交。");
+
+        assertEquals(1, tasks.size());
+        TaskDraft draft = tasks.get(0);
+        assertEquals("完成教材教学平台iSmart上1-8单元的练习", draft.getTitle());
+        assertEquals(LocalDate.of(2026, 12, 27), draft.getDueOn());
+        assertEquals(LocalTime.of(23, 59), draft.getDueTime());
+        assertTrue(draft.getDescription().contains("相关链接：https://www.ismartlearning.cn/"));
+        assertTrue(draft.getDescription().contains("不设补交"));
+        assertFalse(draft.getTitle().contains("补交"));
+    }
+
+    @Test
+    void recruitmentNoticeCreatesOneRegistrationDeadlineInsteadOfPromotionalHeadings() {
+        String notice = """
+                2027年寒假“科技返家乡”社会实践活动招募啦！
+                这个寒假，想不想用自己的专业知识，为家乡做点有意义的事情？
+                今年的“科技返家乡”社会实践活动全面升级，面向软件工程学院全体本科生开放。
+
+                你将获得：
+                - 发挥专业特长，解决真实问题；
+                - 收获志愿服务时长和寒假实践证明。
+
+                报名方式：
+                报名截止时间：2027年1月1日 23:59
+                报名链接：https://v.wjx.cn/vm/evyZFtf.aspx
+                """;
+
+        List<TaskDraft> tasks = drafts(notice);
+        TaskDraft expected = task(
+                "报名“科技返家乡”社会实践活动",
+                LocalDate.of(2027, 1, 1),
+                LocalTime.of(23, 59));
+        expected.setDescription("报名链接：https://v.wjx.cn/vm/evyZFtf.aspx");
+
+        assertEquals(List.of(expected), tasks);
+    }
+
+    @Test
+    void structuredVolunteerNoticeUsesWorkContentInsteadOfContactPhoneAsTask() {
+        String notice = """
+                【中山大学珠海校区寒招物资分发志愿者招募】
+                活动时间：12月27日（明天）下午14:00-17:30
+                工作地点：教学大楼F309
+                工作内容：清点并分发寒招物资
+                志愿者人数：7人
+                志愿者保障：志愿时
+                报名方式：私信负责人郑淇蔓，联系电话13422384201
+                """;
+
+        List<TaskDraft> tasks = drafts(notice);
+        assertEquals(1, tasks.size());
+        TaskDraft draft = tasks.get(0);
+        assertEquals("清点并分发寒招物资", draft.getTitle());
+        assertEquals(LocalDate.of(2026, 12, 27), draft.getDueOn());
+        assertEquals(LocalTime.of(14, 0), draft.getDueTime());
+        assertTrue(draft.getDescription().contains("工作地点：教学大楼F309"));
+        assertTrue(draft.getDescription().contains("志愿者人数：7人"));
+        assertTrue(draft.getDescription().contains("报名方式：私信负责人郑淇蔓"));
+        assertFalse(draft.getTitle().contains("联系电话"));
+    }
+
+    @Test
+    void structuredFieldsWorkForAssignmentsAndMultipleActivityTasks() {
+        List<TaskDraft> assignment = drafts("""
+                任务内容：完成实验报告
+                提交截止时间：2026年12月30日 17:00
+                提交方式：上传到课程平台
+                备注：附上源代码
+                """);
+        assertEquals(1, assignment.size());
+        assertEquals("完成实验报告", assignment.get(0).getTitle());
+        assertEquals(LocalDate.of(2026, 12, 30), assignment.get(0).getDueOn());
+        assertEquals(LocalTime.of(17, 0), assignment.get(0).getDueTime());
+        assertTrue(assignment.get(0).getDescription().contains("提交方式：上传到课程平台"));
+
+        List<TaskDraft> activity = drafts("""
+                活动内容：参加程序设计竞赛；上传报名表
+                活动时间：2026-12-20 09:00-11:00
+                活动地点：实验楼A201
+                联系人：张老师
+                """);
+        assertEquals(List.of("参加程序设计竞赛", "上传报名表"),
+                activity.stream().map(TaskDraft::getTitle).toList());
+        assertTrue(activity.stream().allMatch(draft ->
+                LocalDate.of(2026, 12, 20).equals(draft.getDueOn())
+                        && LocalTime.of(9, 0).equals(draft.getDueTime())
+                        && draft.getDescription().contains("活动地点：实验楼A201")));
+    }
+
+    @Test
+    void promotionalEventNoticeCreatesOneRegistrationTaskInsteadOfBenefitSentences() {
+        String notice = """
+                🥟饺香传情，冬至团圆🥟
+                这个冬天，我们一起包饺子！
+                🔗活动报名入口：[https://v.wjx.cn/vm/OtiDHb3.aspx]
+
+                你可以发挥创意，包出属于自己的特色饺子。
+                完成合照还可以领取小零食奖励！
+
+                ⏰活动时间：2026年12月27日（星期日）16:30-19:00
+                📍活动地点：珠海校区槿园餐厅二楼
+                👥参与对象：软件工程学院全体师生
+
+                ✨「饺香传情」冬至包饺子活动，等待你的参与。
+                👉点击链接，立即报名：[https://v.wjx.cn/vm/OtiDHb3.aspx]
+                """;
+
+        List<TaskDraft> tasks = drafts(notice);
+        assertEquals(1, tasks.size());
+        TaskDraft draft = tasks.get(0);
+        assertEquals("报名「饺香传情」冬至包饺子活动", draft.getTitle());
+        assertEquals(LocalDate.of(2026, 12, 27), draft.getDueOn());
+        assertEquals(LocalTime.of(16, 30), draft.getDueTime());
+        assertTrue(draft.getDescription().contains("活动地点：珠海校区槿园餐厅二楼"));
+        assertTrue(draft.getDescription().contains("https://v.wjx.cn/vm/OtiDHb3.aspx"));
+        assertFalse(draft.getTitle().contains("发挥创意"));
+        assertFalse(draft.getTitle().contains("小零食"));
     }
 
     @Test

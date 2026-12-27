@@ -14,8 +14,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DraftEntryTest {
     @Test
     void reviewWarningMustBeClearedBeforeImport() {
-        DraftEntry entry = new DraftEntry(
-                new TaskDraft("提交报告", null, null, "有多个可能的截止时间，请只保留一个。"));
+        TaskDraft source = new TaskDraft(
+                "提交报告", null, null, "有多个可能的截止时间，请只保留一个。");
+        source.setDescription("报名链接：https://example.test");
+        DraftEntry entry = new DraftEntry(source);
         assertEquals("待核对", entry.status());
         assertTrue(entry.hasWarning());
         assertThrows(IllegalArgumentException.class, entry::toTaskDraft);
@@ -31,6 +33,7 @@ class DraftEntryTest {
         assertEquals("提交报告", draft.getTitle());
         assertEquals(LocalDate.of(2026, 12, 31), draft.getDueOn());
         assertEquals(LocalTime.of(17, 0), draft.getDueTime());
+        assertEquals("报名链接：https://example.test", draft.getDescription());
     }
 
     @Test

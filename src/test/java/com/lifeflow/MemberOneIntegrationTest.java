@@ -91,6 +91,13 @@ class MemberOneIntegrationTest {
         assertTrue(created.getPasswordHash().startsWith("pbkdf2_sha256$"));
         assertTrue(layer.authService().login("tester", "verySecure1").isOk());
         assertFalse(layer.authService().login("tester", "wrong-pass").isOk());
+        assertTrue(layer.authService().loginWithoutPassword("tester").isOk());
+        assertFalse(layer.authService().loginWithoutPassword("missing-user").isOk());
+
+        ServiceResult<User> duplicate = layer.authService().createUser(
+                "tester", "anotherPassword", "重复用户", UserRole.MEMBER);
+        assertFalse(duplicate.isOk());
+        assertTrue(duplicate.getMessage().contains("用户名已存在"));
 
         created.setActive(false);
         layer.database().inTransaction(connection -> {
@@ -98,6 +105,7 @@ class MemberOneIntegrationTest {
             return null;
         });
         assertFalse(layer.authService().login("tester", "verySecure1").isOk());
+        assertFalse(layer.authService().loginWithoutPassword("tester").isOk());
     }
 
     @Test

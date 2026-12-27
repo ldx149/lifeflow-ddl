@@ -44,6 +44,8 @@ public final class ReminderDialog extends JDialog {
     private final JTextField remindAtField =
             new HintTextField("例如 明天16:00、2026-12-30 16:00", 18);
     private final JLabel errorLabel = new JLabel(" ");
+    private final AppButton chooseTimeButton =
+            new AppButton("日历选择", AppButton.Style.SECONDARY);
     private final AppButton addButton = new AppButton("添加提醒", AppButton.Style.PRIMARY);
     private final AppButton cancelButton = new AppButton("取消选中提醒", AppButton.Style.DANGER);
     private final AppButton closeButton = new AppButton("关闭", AppButton.Style.GHOST);
@@ -64,6 +66,7 @@ public final class ReminderDialog extends JDialog {
         getRootPane().registerKeyboardAction(event -> dispose(),
                 KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
                 JComponent.WHEN_IN_FOCUSED_WINDOW);
+        chooseTimeButton.addActionListener(event -> chooseReminderTime());
         addButton.addActionListener(event -> addReminder());
         cancelButton.addActionListener(event -> cancelSelectedReminder());
         closeButton.addActionListener(event -> dispose());
@@ -72,6 +75,7 @@ public final class ReminderDialog extends JDialog {
         remindAtField.setText(defaultReminderText());
         boolean canAdd = task.getStatus() == TaskStatus.PENDING;
         remindAtField.setEnabled(canAdd);
+        chooseTimeButton.setEnabled(canAdd);
         addButton.setEnabled(canAdd);
         refreshReminders();
         remindAtField.requestFocusInWindow();
@@ -126,6 +130,7 @@ public final class ReminderDialog extends JDialog {
         remindAtField.setFont(UiTheme.font(Font.PLAIN, 13));
         styleInput(remindAtField);
         inputPanel.add(remindAtField);
+        inputPanel.add(chooseTimeButton);
         inputPanel.add(addButton);
 
         JPanel listPanel = new JPanel(new BorderLayout(0, 8));
@@ -227,6 +232,27 @@ public final class ReminderDialog extends JDialog {
         } catch (RuntimeException exception) {
             showError("添加提醒失败：" + exception.getMessage());
         }
+    }
+
+    private void chooseReminderTime() {
+        LocalDateTime initial = null;
+        try {
+            initial = UiSupport.parseDeadline(remindAtField.getText());
+        } catch (IllegalArgumentException ignored) {
+            // 当前输入无效时改用默认提醒时间打开日历。
+        }
+        if (initial == null) {
+            try {
+                initial = UiSupport.parseDeadline(defaultReminderText());
+            } catch (IllegalArgumentException ignored) {
+                initial = LocalDateTime.now().withSecond(0).withNano(0).plusHours(1);
+            }
+        }
+        DateTimePickerDialog.show(this, initial).ifPresent(selected -> {
+            remindAtField.setText(UiSupport.formatDateTime(selected));
+            errorLabel.setText(" ");
+            remindAtField.requestFocusInWindow();
+        });
     }
 
     private void cancelSelectedReminder() {

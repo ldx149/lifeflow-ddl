@@ -1,6 +1,8 @@
 package com.lifeflow.ui;
 
+import com.lifeflow.ApplicationRuntime;
 import com.lifeflow.DataLayer;
+import com.lifeflow.account.LocalAccountService;
 import com.lifeflow.common.ServiceResult;
 import com.lifeflow.model.Task;
 import com.lifeflow.model.TaskPriority;
@@ -57,6 +59,9 @@ import java.util.Objects;
 public final class MainFrame extends JFrame {
     private final DataLayer layer;
     private final User currentUser;
+    private final LocalAccountService accountService;
+    private final ApplicationRuntime applicationRuntime;
+    private final int notificationPort;
 
     private final TaskTableModel tableModel = new TaskTableModel();
     private final JTable table = new JTable(tableModel) {
@@ -106,9 +111,16 @@ public final class MainFrame extends JFrame {
 
     private boolean updatingFilters;
 
-    public MainFrame(DataLayer layer, User currentUser) {
+    public MainFrame(DataLayer layer, User currentUser,
+            LocalAccountService accountService,
+            ApplicationRuntime applicationRuntime,
+            int notificationPort) {
         this.layer = Objects.requireNonNull(layer, "layer");
         this.currentUser = Objects.requireNonNull(currentUser, "currentUser");
+        this.accountService = Objects.requireNonNull(accountService, "accountService");
+        this.applicationRuntime = Objects.requireNonNull(
+                applicationRuntime, "applicationRuntime");
+        this.notificationPort = notificationPort;
 
         setTitle("LifeFlow DDL");
         setDefaultCloseOperation(EXIT_ON_CLOSE);
@@ -744,7 +756,8 @@ public final class MainFrame extends JFrame {
 
     private void logout() {
         dispose();
-        LoginFrame.open(layer);
+        applicationRuntime.close();
+        LoginFrame.open(accountService, notificationPort);
     }
 
     private void alert(String title, String message) {

@@ -23,6 +23,7 @@ public class TaskDraft {
     private String title;
     private LocalDate dueOn;
     private LocalTime dueTime;
+    private String description = "";
     private String warning = "";
 
     public TaskDraft() {
@@ -61,6 +62,14 @@ public class TaskDraft {
 
     public void setDueTime(LocalTime dueTime) {
         this.dueTime = dueTime;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description == null ? "" : description;
     }
 
     public String getWarning() {
@@ -112,17 +121,19 @@ public class TaskDraft {
         return Objects.equals(title, draft.title)
                 && Objects.equals(dueOn, draft.dueOn)
                 && Objects.equals(dueTime, draft.dueTime)
+                && Objects.equals(description, draft.description)
                 && Objects.equals(warning, draft.warning);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(title, dueOn, dueTime, warning);
+        return Objects.hash(title, dueOn, dueTime, description, warning);
     }
 
     @Override
     public String toString() {
         return "TaskDraft{title='" + title + "', dueOn=" + dueOn
-                + ", dueTime=" + dueTime + ", warning='" + warning + "'}";
+                + ", dueTime=" + dueTime + ", description='" + description
+                + "', warning='" + warning + "'}";
     }
 }

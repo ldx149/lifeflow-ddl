@@ -12,12 +12,14 @@ final class DraftEntry {
     private String title;
     private String dueDate;
     private String dueTime;
+    private final String description;
     private String warning;
 
     DraftEntry(TaskDraft draft) {
         this.title = draft.getTitle() == null ? "" : draft.getTitle();
         this.dueDate = UiSupport.formatDraftDate(draft.getDueOn());
         this.dueTime = UiSupport.formatDraftTime(draft.getDueTime());
+        this.description = draft.getDescription() == null ? "" : draft.getDescription();
         this.warning = draft.getWarning() == null ? "" : draft.getWarning();
     }
 
@@ -39,6 +41,10 @@ final class DraftEntry {
 
     String getDueTime() {
         return dueTime;
+    }
+
+    String getDescription() {
+        return description;
     }
 
     void setDueTime(String dueTime) {
@@ -103,6 +109,8 @@ final class DraftEntry {
         if (time != null && date == null) {
             throw new IllegalArgumentException("填写时刻时必须同时填写日期");
         }
-        return new TaskDraft(trimmedTitle, date, time);
+        TaskDraft draft = new TaskDraft(trimmedTitle, date, time);
+        draft.setDescription(description);
+        return draft;
     }
 }

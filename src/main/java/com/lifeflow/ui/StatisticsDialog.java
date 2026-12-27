@@ -4,6 +4,7 @@ import com.lifeflow.DataLayer;
 import com.lifeflow.common.ServiceResult;
 import com.lifeflow.model.Task;
 import com.lifeflow.model.TaskPriority;
+import com.lifeflow.model.TaskStatus;
 import com.lifeflow.model.User;
 import com.lifeflow.statistics.TaskStatistics;
 
@@ -33,6 +34,8 @@ import java.awt.event.KeyEvent;
 import java.io.File;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -152,10 +155,67 @@ public final class StatisticsDialog extends JDialog {
         JTabbedPane tabs = new JTabbedPane();
         tabs.setFont(UiTheme.font(Font.BOLD, 13));
         tabs.setBackground(UiTheme.SURFACE);
+        tabs.addTab("任务明细", createTaskDetailPanel());
         tabs.addTab("负责人进度", createAssigneeProgressPanel());
         tabs.addTab("分类明细", createCategoryTablePanel());
         panel.add(tabs, BorderLayout.CENTER);
         return panel;
+    }
+
+    private JPanel createTaskDetailPanel() {
+        JTable table = new JTable(buildTaskDetailModel());
+        styleTable(table);
+        styleTaskColumns(table);
+        JScrollPane scroll = new JScrollPane(table);
+        scroll.setBorder(BorderFactory.createLineBorder(UiTheme.BORDER));
+        scroll.getViewport().setBackground(UiTheme.SURFACE);
+        scroll.setPreferredSize(new Dimension(720, 280));
+
+        JPanel panel = new JPanel(new BorderLayout(0, 6));
+        panel.setOpaque(false);
+        panel.add(UiTheme.label(
+                "查看具体 DDL 名称、状态、负责人、截止时间和优先级。",
+                Font.PLAIN, 12, UiTheme.TEXT_MUTED), BorderLayout.NORTH);
+        panel.add(scroll, BorderLayout.CENTER);
+        return panel;
+    }
+
+    private DefaultTableModel buildTaskDetailModel() {
+        DefaultTableModel model = new DefaultTableModel(
+                new Object[] {"状态", "DDL 名称", "负责人", "截止时间", "优先级"}, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+
+        Map<Long, String> userNames = new HashMap<Long, String>();
+        for (User user : layer.authService().listUsers()) {
+            userNames.put(user.getId(), user.getDisplayName());
+        }
+
+        List<Task> tasks = new ArrayList<Task>(layer.taskService().listTasks());
+        tasks.sort(Comparator
+                .comparing((Task task) -> task.getStatus() == TaskStatus.COMPLETED)
+                .thenComparing(task -> task.getDueAt() == null
+                        ? LocalDateTime.MAX
+                        : task.getDueAt())
+                .thenComparing(Task::getTitle));
+        for (Task task : tasks) {
+            String status = task.getStatus() == TaskStatus.COMPLETED
+                    ? "已完成"
+                    : UiSupport.isOverdue(task, generatedAt) ? "已逾期" : "待完成";
+            model.addRow(new Object[] {
+                    status,
+                    task.getTitle(),
+                    task.getAssigneeId() == null
+                            ? "未分配"
+                            : userNames.getOrDefault(task.getAssigneeId(), "未知成员"),
+                    task.getDueAt() == null ? "未设置" : UiSupport.formatDateTime(task.getDueAt()),
+                    UiSupport.priorityLabel(task.getPriority())
+            });
+        }
+        return model;
     }
 
     private JPanel createCategoryTablePanel() {
@@ -285,6 +345,14 @@ public final class StatisticsDialog extends JDialog {
         table.getColumnModel().getColumn(0).setPreferredWidth(90);
         table.getColumnModel().getColumn(1).setPreferredWidth(380);
         table.getColumnModel().getColumn(2).setPreferredWidth(80);
+    }
+
+    private void styleTaskColumns(JTable table) {
+        table.getColumnModel().getColumn(0).setPreferredWidth(72);
+        table.getColumnModel().getColumn(1).setPreferredWidth(280);
+        table.getColumnModel().getColumn(2).setPreferredWidth(100);
+        table.getColumnModel().getColumn(3).setPreferredWidth(150);
+        table.getColumnModel().getColumn(4).setPreferredWidth(64);
     }
 
     private void styleProgressColumns(JTable table) {
