@@ -205,36 +205,31 @@ class UiSupportTest {
     }
 
     @Test
-    void tableModelResolvesCourseAndAssigneeNames() {
+    void tableModelResolvesAssigneeNamesWithoutACourseColumn() {
         Task pendingTask = task(1, "提交实验报告", "包含测试和截图", 10L,
                 LocalDateTime.of(2026, 12, 30, 17, 0), TaskStatus.PENDING, 100L);
-        Map<Long, String> courseNames = new HashMap<Long, String>();
-        courseNames.put(10L, "JAVA-01 · Java 程序设计");
         Map<Long, String> userNames = new HashMap<Long, String>();
         userNames.put(100L, "演示成员");
 
         TaskTableModel model = new TaskTableModel();
-        model.setTasks(List.of(pendingTask), courseNames, userNames);
+        model.setTasks(List.of(pendingTask), userNames);
 
         assertEquals(1, model.getRowCount());
-        assertEquals(7, model.getColumnCount());
+        assertEquals(6, model.getColumnCount());
         assertEquals("待完成", model.getValueAt(0, 0));
         assertEquals("提交实验报告", model.getValueAt(0, 1));
-        assertEquals("JAVA-01 · Java 程序设计", model.getValueAt(0, 2));
-        assertEquals("2026-12-30 17:00", model.getValueAt(0, 3));
-        assertEquals("中", model.getValueAt(0, 4));
-        assertEquals("演示成员", model.getValueAt(0, 5));
-        assertEquals("手动", model.getValueAt(0, 6));
+        assertEquals("2026-12-30 17:00", model.getValueAt(0, 2));
+        assertEquals("中", model.getValueAt(0, 3));
+        assertEquals("演示成员", model.getValueAt(0, 4));
+        assertEquals("手动", model.getValueAt(0, 5));
 
         pendingTask.setStatus(TaskStatus.COMPLETED);
         pendingTask.setDueAt(null);
-        pendingTask.setCourseId(null);
         pendingTask.setAssigneeId(null);
-        model.setTasks(List.of(pendingTask), courseNames, userNames);
+        model.setTasks(List.of(pendingTask), userNames);
         assertEquals("已完成", model.getValueAt(0, 0));
         assertEquals("—", model.getValueAt(0, 2));
-        assertEquals("—", model.getValueAt(0, 3));
-        assertEquals("未分配", model.getValueAt(0, 5));
+        assertEquals("未分配", model.getValueAt(0, 4));
     }
 
     private static Task task(long id, String title, String description, Long courseId,

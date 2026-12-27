@@ -13,17 +13,14 @@ import java.util.Map;
  */
 public final class TaskTableModel extends AbstractTableModel {
     private static final String[] COLUMNS = {
-            "状态", "标题", "课程", "截止时间", "优先级", "负责人", "来源"
+            "状态", "标题", "截止时间", "优先级", "负责人", "来源"
     };
 
     private List<Task> tasks = new ArrayList<Task>();
-    private Map<Long, String> courseNames = Collections.emptyMap();
     private Map<Long, String> userNames = Collections.emptyMap();
 
-    public void setTasks(List<Task> tasks, Map<Long, String> courseNames,
-            Map<Long, String> userNames) {
+    public void setTasks(List<Task> tasks, Map<Long, String> userNames) {
         this.tasks = tasks == null ? new ArrayList<Task>() : new ArrayList<Task>(tasks);
-        this.courseNames = courseNames == null ? Collections.emptyMap() : courseNames;
         this.userNames = userNames == null ? Collections.emptyMap() : userNames;
         fireTableDataChanged();
     }
@@ -62,15 +59,12 @@ public final class TaskTableModel extends AbstractTableModel {
         return switch (columnIndex) {
             case 0 -> UiSupport.statusLabel(task.getStatus());
             case 1 -> task.getTitle();
-            case 2 -> task.getCourseId() == null
-                    ? "—"
-                    : courseNames.getOrDefault(task.getCourseId(), "未知课程");
-            case 3 -> UiSupport.formatDateTime(task.getDueAt());
-            case 4 -> UiSupport.priorityLabel(task.getPriority());
-            case 5 -> task.getAssigneeId() == null
+            case 2 -> UiSupport.formatDateTime(task.getDueAt());
+            case 3 -> UiSupport.priorityLabel(task.getPriority());
+            case 4 -> task.getAssigneeId() == null
                     ? "未分配"
                     : userNames.getOrDefault(task.getAssigneeId(), "未知成员");
-            case 6 -> UiSupport.sourceLabel(task.getSourceType());
+            case 5 -> UiSupport.sourceLabel(task.getSourceType());
             default -> "";
         };
     }
